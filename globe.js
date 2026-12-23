@@ -1,8 +1,9 @@
 // Drehbarer Globus auf Canvas. Zeichnet Länder (zwei Detailstufen) und optional Bundesländer.
 class Globe {
-  constructor(map) {
+  constructor(map, nature) {
     this.hi = this.prep(map.hi); this.lo = this.prep(map.lo); this.states = this.prep(map.states);
     this.by = new Map([...this.hi, ...this.states].map(f => [f.id, f]));
+    this.natal(nature);
     this.lon = 10; this.lat = 25; this.k = 1; this.spin = false; this.fit = .96; this.landA = 1; this.seen = new Map(); this.pings = []; this.v = null;
     this.scene = {};
     this.cv = document.createElement('canvas'); this.cx = this.cv.getContext('2d');
@@ -29,9 +30,35 @@ class Globe {
       return f;
     });
   }
+  // Flüsse (Linien), Gebirge und Meere (Flächen)
+  natal(n) {
+    this.nat = new Map();
+    for (const t of [n.lines, n.polys]) for (const f of topojson.feature(t, t.objects.c).features) {
+      const c = f.geometry.coordinates; f.line = f.geometry.type === 'MultiLineString'; f.kind = f.id[2]; f.area = 1;
+      if (f.line) { const l = c.reduce((a, b) => b.length > a.length ? b : a); f.mid = l[l.length >> 1]; f.size = 0; }
+      else { const a = c.map(p => d3.geoArea({ type: 'Polygon', coordinates: p })), i = a.indexOf(Math.max(...a)); f.mid = d3.geoCentroid({ type: 'Polygon', coordinates: c[i] }); f.size = a[i]; }
+      f.mid = { 'n-s-sudpolarmeer': [0, -65], 'n-s-magellanstrasse': [-70.9, -53.6] }[f.id] || f.mid; // Schwerpunkt läge an Land
+      f.r = f.mainR = Math.max(...c.flatMap(p => f.line ? p : p[0]).map(p => d3.geoDistance(p, f.mid)));
+      this.nat.set(f.id, f); this.by.set(f.id, f);
+    }
+  }
+  // Alle Flüsse, Gebirge oder Meere unter dem Finger, das passendste zuerst
+  hitNat(px, py) {
+    const p = this.proj(), g = p.invert([px, py]), out = [], mid = [this.lon, this.lat];
+    if (!g || Math.hypot(px - this.w / 2, py - this.h / 2) > this.R * this.k) return out;
+    for (const id of this.scene.nat.ids) {
+      const f = this.nat.get(id); let d = 99;
+      if (d3.geoDistance(f.mid, g) > f.r + 30 / (this.R * this.k)) continue;
+      const edge = lines => { for (const l of lines) { let a = null; for (const q of l) { if (d3.geoDistance(q, mid) > 1.5) { a = null; continue; } const b = p(q); if (a) { const vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / (vx * vx + vy * vy || 1))); d = Math.min(d, Math.hypot(a[0] + t * vx - px, a[1] + t * vy - py)); } a = b; } } };
+      if (f.line) edge(f.geometry.coordinates); else if (d3.geoContains(f, g)) d = 0; else if (f.kind === 'b' || f.size < .01) edge(f.geometry.coordinates.map(c => c[0]));
+      if (d < (f.line ? 22 : 12)) out.push([id, d, f.size]);
+    }
+    out.sort((a, b) => a[1] - b[1] || a[2] - b[2]); const best = out[0]?.[1];
+    return out.filter(o => o[1] <= best + 5).map(o => o[0]);
+  }
   colors() {
     const p = document.createElement('i'); document.body.append(p); this.c = {};
-    for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg']) { p.style.color = `var(--${n})`; this.c[n] = getComputedStyle(p).color; }
+    for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg', 'river', 'rock']) { p.style.color = `var(--${n})`; this.c[n] = getComputedStyle(p).color; }
     p.remove();
   }
   // lens: Karte bleibt rund, auch wenn sie vergrößert ist (Menü und Ergebnis)
@@ -100,11 +127,24 @@ class Globe {
         x.lineWidth = states ? 1.4 : Math.min(1.1, .45 + this.k * .1); x.strokeStyle = c.edge; x.stroke();
       }
     };
+    const nature = kind => {
+      if (!s.nat) return;
+      for (const id of s.nat.ids) {
+        const f = this.nat.get(id); if (f.kind !== kind || d3.geoDistance(f.mid, mid) > f.r + this.vis + .02) continue;
+        const own = s.fill?.get(id), a = own ? age(id, own) : 1; x.beginPath(); path(f);
+        if (f.line) { x.lineCap = 'round'; const w = Math.min(5, 1.5 + this.k * .35); if (own) { x.lineWidth = w + 5; x.strokeStyle = c.bg; x.globalAlpha = a; x.stroke(); } x.lineWidth = own ? w + 2 : w; x.strokeStyle = own || c.river; x.stroke(); }
+        else if (kind === 'b') { x.globalAlpha = own ? .5 + .4 * a : .5; x.fillStyle = own || c.rock; x.fill(); x.globalAlpha = 1; x.lineWidth = 1.5; x.strokeStyle = own || c.rock; x.stroke(); }
+        else { if (own) { x.globalAlpha = .8 * a; x.fillStyle = own; x.fill(); } if (s.nat.lines || own) { x.globalAlpha = .45; x.lineWidth = 1.2; x.strokeStyle = '#fff'; x.stroke(); } }
+        x.globalAlpha = 1;
+      }
+    };
+    nature('s'); // Meere liegen unter dem Land, so bleiben die Küsten sauber
     paint(set, s.active, false);
     if (s.states) paint(this.states, null, true);
+    x.globalAlpha = 1; nature('b'); nature('r');
     // Kleine Länder bekommen einen Ring, damit man sie sieht und trifft
     for (const id of new Set([...(s.marks || []), ...(!s.plain && s.fill?.keys() || [])])) {
-      const f = this.by.get(id); if (!f || Math.sqrt(f.area) * S > 9) continue;
+      const f = this.by.get(id); if (!f || f.kind || Math.sqrt(f.area) * S > 9) continue;
       const q = this.spot(f, p); if (!q) continue;
       const own = s.fill?.get(id);
       x.beginPath(); x.arc(q[0], q[1], own ? 8 : 6, 0, 7); x.lineWidth = own ? 3 : 1.8; x.strokeStyle = own || c.land;
@@ -163,7 +203,7 @@ class Globe {
     const up = e => {
       if (!P.delete(e.pointerId)) return;
       if (!P.size && !multi && moved > 7 && !this.calm && e.timeStamp - last[0] < 60) this.v = [last[1], last[2]]; this.lt = performance.now(); this.ask();
-      if (e.type === 'pointerup' && !P.size && !multi && moved <= 7 && this.scene.tap) { const [a, b] = at(e); this.scene.tap(this.hit(a, b)); }
+      if (e.type === 'pointerup' && !P.size && !multi && moved <= 7 && this.scene.tap) { const [a, b] = at(e); this.scene.nat ? this.scene.tap(this.hitNat(a, b)) : this.scene.tap(this.hit(a, b)); }
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', e => { e.preventDefault(); this.fly = null; this.k = Math.min(60, Math.max(.9, this.k * Math.exp(-e.deltaY * .0016))); this.ask(); }, { passive: false });

@@ -10,38 +10,60 @@ const MODE = [
   ['p', 'Länder finden', 'Länder finden', ['Bekannte Länder, drei Versuche', 'Ohne Zwergstaaten, zwei Versuche', 'Alle Länder, ein Versuch'], ['Drei Versuche', 'Zwei Versuche', 'Ein Versuch']],
   ['o', 'Umriss', 'Umriss', ['Bekannte Länder, mit Entfernung und Richtung', 'Ohne Zwergstaaten, mit Entfernung', 'Alle Länder, nur die Farbe hilft'], ['Mit Entfernung und Richtung', 'Mit Entfernung', 'Nur die Farbe hilft']],
   ['c', 'Hauptstädte', 'Hauptstädte', ['Bekannte Länder, vier Antworten', 'Alle Länder, vier Antworten aus der Region', 'Alle Länder, Hauptstadt selbst eintippen'], ['Vier Antworten', 'Vier Antworten', 'Hauptstadt selbst eintippen']]];
+MODE.push(['n', 'Natur', 'Natur', ['Bekannte Namen, drei Versuche', 'Alle Namen, zwei Versuche', 'Alle Namen, ein Versuch, ohne Meeresgrenzen'], ['Bekannte Namen, drei Versuche', 'Alle Namen, zwei Versuche', 'Alle Namen, ein Versuch']]);
+ICON.n = '<path d="M2 15l5-8 4 6 3-4 5 6"/><path d="M3 20c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>'; ICON.d = '<path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/>';
+const KIND = { r: ['Flüsse', 'Fluss', 'den Fluss'], b: ['Gebirge', 'Gebirge', 'das Gebirge'], s: ['Meere', 'Meer', 'das Meer'] };
+const TIP = 10;
 const TWIN = { ro: 'td', td: 'ro', id: 'mc', mc: 'id' }, CLOSE = { nl: 'lu', lu: 'nl' };
 const shuffle = a => { a = [...a]; for (let i = a.length; i > 1;) { const j = Math.random() * i-- | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 
 // ---- Speicher: sofort lokal, zusätzlich im Konto, wenn verfügbar ----
 const KEY = 'weltwissen1';
-let save = { cfg: { r: 'w', m: 'f', d: 0, n: 10 }, know: {} };
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.know) save = { cfg: { ...save.cfg, ...s.cfg }, know: s.know }; } catch {}
+// box = Lernstufe je Frage, coins: e verdient / s ausgegeben, day = Tagesrätsel und Serie
+let save = { cfg: { r: 'w', m: 'f', d: 0, n: 10, k: 'a' }, know: {}, box: {}, coins: { e: 0, s: 0 }, day: { id: 0, res: [], last: 0, streak: 0 } };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.know) save = { cfg: { ...save.cfg, ...s.cfg }, know: s.know, box: s.box || {}, coins: { ...save.coins, ...s.coins }, day: { ...save.day, ...s.day } }; } catch {}
 let cloud = null, timer = 0;
 function store() {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {}
-  if (cloud) { clearTimeout(timer); timer = setTimeout(() => cloud.set({ know: save.know }).catch(() => {}), 1200); }
+  if (cloud) { clearTimeout(timer); timer = setTimeout(() => cloud.set({ know: save.know, box: save.box, coins: save.coins, day: save.day }).catch(() => {}), 1200); }
 }
 async function link() {
   const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]); if (!db || !user) return;
   const id = await user.id(); if (!id) return;
   const doc = db.doc(`data/users/${id}/progress`), snap = await doc.get();
   if (snap.metadata?.fromCache) return;
-  const old = snap.exists ? snap.data().know || {} : {};
-  for (const k in old) if (Math.abs(old[k]) > Math.abs(save.know[k] || 0)) save.know[k] = old[k];
+  const all = snap.exists ? JSON.parse(JSON.stringify(snap.data())) : {}, old = all.know || {};
+  for (const k in old) if (Math.abs(old[k]) > Math.abs(save.know[k] || 0)) { save.know[k] = old[k]; if (all.box?.[k] !== undefined) save.box[k] = all.box[k]; }
+  if (all.coins) save.coins = { e: Math.max(save.coins.e, all.coins.e), s: Math.max(save.coins.s, all.coins.s) };
+  const a = all.day, b = save.day; if (a && (a.last > b.last || a.last === b.last && (a.id > b.id || a.id === b.id && a.res.length > b.res.length))) save.day = a;
   cloud = doc; store(); if (shown === 'home' && G && $('load').hidden) home();
 }
 // know["f:de"] = Zeitstempel der letzten Antwort, negativ wenn falsch
-const learn = (p, ok) => { save.know[cfg().m + ':' + p.id] = (ok ? 1 : -1) * Math.round(Date.now() / 1000); store(); };
+// Lernstufen: richtig zum fälligen Zeitpunkt = eine Stufe höher, falsch = zurück auf null
+const WAIT = [0, 1, 3, 7, 16, 35, 80], NOW = () => Math.round(Date.now() / 1000);
+const level = k => save.box[k] ?? (save.know[k] > 0 ? 1 : 0);
+const due = k => save.know[k] !== undefined && (save.know[k] < 0 || NOW() - save.know[k] >= WAIT[level(k)] * 86400 - 14400);
+function learn(p, ok) {
+  const k = run.c.m + ':' + p.id, up = save.know[k] === undefined || due(k);
+  save.box[k] = ok ? Math.min(6, level(k) + (up ? 1 : 0)) : 0; save.know[k] = (ok ? 1 : -1) * NOW(); store();
+}
+// Zieht n Fragen: Fehler zuerst, dann Fälliges und Neues, sicher Gekonntes nur selten
+function draw(list, m, n) {
+  const w = p => { const k = m + ':' + p.id; return save.know[k] === undefined ? 2 : save.know[k] < 0 ? 8 : due(k) ? 4 : .25 / level(k); };
+  return shuffle(list.map(p => [Math.random() ** (1 / w(p)), p]).sort((a, b) => b[0] - a[0]).slice(0, n || 999).map(x => x[1]));
+}
+const coins = () => save.coins.e - save.coins.s;
 const cfg = () => save.cfg;
 
-let P, BY, FLAG, G, run = null;
+let P, N, BY, FLAG, G, run = null;
 const urls = {};
 const flagUrl = id => urls[id] ??= URL.createObjectURL(FLAG[id].startsWith('w:')
   ? new Blob([Uint8Array.from(atob(FLAG[id].slice(2)), c => c.charCodeAt())], { type: 'image/webp' }) : new Blob([FLAG[id]], { type: 'image/svg+xml' }));
 const inReg = r => P.filter(p => r === 'w' ? p.r !== 'de' : p.r === r);
-function pool({ r, m, d }) {
+const listOf = (r, m, k = 'a') => m === 'n' ? N.filter(x => (r === 'w' ? x.r.join() !== 'de' : x.r.includes(r)) && (k === 'a' || x.k === k)) : inReg(r);
+function pool({ r, m, d, k }) {
+  if (m === 'n') { const all = listOf(r, m, k), easy = all.filter(x => x.e); return d || easy.length < 2 ? all : easy; }
   const all = inReg(r); if (r === 'de' || d === 2) return all;
   if (d === 0) return all.filter(p => p.e);
   return m === 'f' || m === 'c' ? all : all.filter(p => p.km >= 1000);
@@ -89,7 +111,7 @@ async function screen(id, fill) {
 const choose = (el, list, key, done) => {
   const box = $(el), sig = list.map(l => l[1]).join();
   if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = '<i class="pill"></i>' + list.map(([v, h]) => `<button data-v="${v}">${h}</button>`).join('');
-    for (const b of box.querySelectorAll('button')) b.onclick = () => { cfg()[key] = key === 'r' ? b.dataset.v : +b.dataset.v; store(); done(); }; }
+    for (const b of box.querySelectorAll('button')) b.onclick = () => { cfg()[key] = key === 'r' || key === 'k' ? b.dataset.v : +b.dataset.v; store(); done(); }; }
   for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(cfg()[key]) === b.dataset.v); pill(box);
 };
 const known = (m, all) => all.filter(p => save.know[m + ':' + p.id] > 0).length;
@@ -99,10 +121,13 @@ function home() {
   choose('regions', REG, 'r', () => { home(); look(); });
   const box = $('regions'), on = box.querySelector('[aria-pressed=true]'); box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: CALM ? 'auto' : 'smooth' });
   if (!$('modes').children.length) {
-    $('modes').innerHTML = MODE.map(m => `<button data-v="${m[0]}"><span class="dial"><svg class="arc" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="22" pathLength="100"/></svg><svg class="ico" viewBox="0 0 24 24">${ICON[m[0]]}</svg></span>${m[1]}</button>`).join('');
-    for (const b of $('modes').children) b.onclick = () => { cfg().m = b.dataset.v; store(); setup(); };
+    $('modes').innerHTML = [['d', 'Tagesrätsel'], ...MODE].map(m => `<button data-v="${m[0]}"><span class="dial"><svg class="arc" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="22" pathLength="100"/></svg><svg class="ico" viewBox="0 0 24 24">${ICON[m[0]]}</svg></span><span>${m[1]}<small></small></span></button>`).join('');
+    for (const b of $('modes').children) b.onclick = b.dataset.v === 'd' ? daily : () => { cfg().m = b.dataset.v; store(); setup(); };
   }
-  for (const b of $('modes').children) { const n = known(b.dataset.v, all), s = b.querySelector('svg'); s.classList.toggle('nil', !n); s.style.setProperty('--p', n / all.length * 100); b.setAttribute('aria-label', `${b.textContent}, ${n} von ${all.length} gekonnt`); }
+  $('coins').lastElementChild.textContent = coins(); $('coins').setAttribute('aria-label', `${coins()} Coins`);
+  { const b = $('modes').firstElementChild, t = today(), D = save.day, n = D.id === t ? D.res.length : 0, on = D.last >= t - 1 ? D.streak : 0, s = b.querySelector('svg');
+    s.classList.toggle('nil', !n); s.style.setProperty('--p', n * 20); b.classList.toggle('did', D.last === t); b.querySelector('small').textContent = on ? `${on} ${on === 1 ? 'Tag' : 'Tage'} in Folge` : ''; }
+  for (const b of [...$('modes').children].slice(1)) { const all = listOf(c.r, b.dataset.v), n = known(b.dataset.v, all), s = b.querySelector('svg'); s.classList.toggle('nil', !n); s.style.setProperty('--p', n / all.length * 100); b.setAttribute('aria-label', `${b.textContent}, ${n} von ${all.length} gekonnt`); }
   const fill = new Map(all.map(p => [p.id, G.c.sun]));
   G.show(c.r === 'w' ? {} : de ? { keep: true, plain: true, states: true, active: new Set(), fill } : { keep: true, plain: c.r === 'eu', fill });
   G.spin = c.r === 'w'; G.ask();
@@ -113,13 +138,16 @@ function look(r = cfg().r, ms) { const v = REG.find(x => x[0] === r); G.go(v[2],
 // ---- Blatt für Schwierigkeit und Länge ----
 const card = $('sheet').querySelector('section');
 function setup(open = true) {
-  const c = cfg(), de = c.r === 'de', all = inReg(c.r), n = pool(c).length, m = MODE.find(m => m[0] === c.m);
+  const c = cfg(), de = c.r === 'de', nat = c.m === 'n';
+  if (nat && !listOf(c.r, 'n', c.k).length) c.k = 'a';
+  const all = listOf(c.r, c.m, c.k), n = pool(c).length, again2 = all.filter(p => due(c.m + ':' + p.id)).length, m = MODE.find(m => m[0] === c.m);
   $('setup').hidden = false; $('about').hidden = true;
-  $('shTitle').textContent = m[1]; $('shSub').textContent = `${REG.find(r => r[0] === c.r)[1]}, ${known(c.m, all)} von ${all.length} gekonnt`;
-  if (open) sheet();
+  $('shTitle').textContent = m[1]; $('shSub').textContent = `${REG.find(r => r[0] === c.r)[1]}, ${known(c.m, all)} von ${all.length} gekonnt${again2 ? `, ${again2} zum Wiederholen` : ''}`;
+  $('kinds').hidden = !nat; if (open) sheet();
   const again = () => setup(false);
   choose('diffs', [[0, 'Leicht'], [1, 'Mittel'], [2, 'Schwer']], 'd', again); choose('lens', [[5, '5'], [10, '10'], [20, '20'], [0, 'Alle']], 'n', again);
-  const text = `${m[de ? 4 : 3][c.d]}, ${n} ${de ? 'Bundesländer' : 'Länder'}`;
+  if (nat) choose('kinds', [['a', 'Alles'], ...Object.entries(KIND).filter(([k]) => listOf(c.r, 'n', k).length).map(([k, v]) => [k, v[0]])], 'k', again);
+  const text = `${m[de ? 4 : 3][c.d]}${nat ? `, ${n} insgesamt` : `, ${n} ${de ? 'Bundesländer' : 'Länder'}`}`;
   if ($('desc').textContent !== text) { $('desc').textContent = text; if (!open) move($('desc'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 320); }
 }
 function sheet() { $('sheet').hidden = false; move($('shade'), [{ opacity: 0 }, { opacity: 1 }], 280); move(card, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 520); }
@@ -133,41 +161,58 @@ $('info').onclick = () => { $('setup').hidden = true; $('about').hidden = false;
   const up = () => { if (y0 === null) return; y0 = null; if (d > 90) shut(); else { const f = card.style.transform; card.style.transform = ''; if (f) move(card, [{ transform: f }, { transform: 'none' }], 380); } };
   card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
 }
-addEventListener('resize', () => ['regions', 'diffs', 'lens'].forEach(i => pill($(i))));
+addEventListener('resize', () => ['regions', 'diffs', 'lens', 'kinds'].forEach(i => pill($(i))));
 
 // ---- Runde ----
-function start(list) {
-  const c = cfg(); list ??= shuffle(pool(c)).slice(0, c.n || 999);
-  run = { c: { ...c }, q: list, i: 0, res: [] }; G.spin = false;
+// ---- Tagesrätsel: für alle am selben Tag gleich, fünf gemischte Fragen ----
+const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
+const DAY = ['f', 'f', 'f', 'c', 'o'];
+function daily() {
+  const t = today(); if (save.day.id !== t) { save.day.id = t; save.day.res = []; }
+  let a = t * 2654435761 >>> 0; const rnd = () => { a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+  const all = inReg('w'), easy = all.filter(p => p.e), used = [];
+  for (const l of [easy, easy, all, easy, easy]) { let p; do p = l[rnd() * l.length | 0]; while (used.includes(p)); used.push(p); }
+  const res = save.day.res.map(([ok, t], i) => ({ p: used[i], ok, t }));
+  play({ c: { r: 'w', d: 0, n: 5, k: 'a', m: 'f' }, q: used, ms: DAY, day: t, i: res.length, res });
+}
+function start(list, ms) { const c = cfg(); play({ c: { ...c, ...(ms ? { r: 'w', d: 0 } : {}) }, q: list || draw(pool(c), c.m, c.n), ms, i: 0, res: [] }); }
+function play(r) {
+  run = r; if (r.i >= r.q.length) return end();
+  G.spin = false;
   shut(); screen('play', () => { G.mount($('playStage')); question(); });
 }
 let auto = 0;
 function question() {
   clearTimeout(auto);
-  const { c, q, i } = run, p = run.p = q[i], de = c.r === 'de', typed = c.m === 'o' || c.d === 2 && c.m !== 'p';
-  run.done = false; run.tries = []; run.typed = typed;
+  if (run.ms) { run.c.m = run.ms[run.i]; run.c.d = run.c.m === 'f' ? 1 : 0; }
+  const { c, q, i } = run, p = run.p = q[i], de = c.r === 'de', nat = c.m === 'n', tap = c.m === 'p' || nat, typed = c.m === 'o' || c.d === 2 && !tap;
+  run.done = false; run.tips = 0; $('tips').innerHTML = ''; $('purse').hidden = false; purse(); run.tries = []; run.typed = typed;
   $('bar').firstElementChild.style.width = i / q.length * 100 + '%'; $('num').textContent = `${i + 1}/${q.length}`;
-  const ask = { f: [de ? 'Zu welchem Bundesland gehört diese Flagge?' : 'Zu welchem Land gehört diese Flagge?', ''], p: ['Tippe auf', p.n], o: [de ? 'Welches Bundesland ist das?' : 'Welches Land ist das?', ''], c: [de ? 'Wie heißt die Landeshauptstadt von' : 'Wie heißt die Hauptstadt?', p.n] }[c.m];
+  const ask = { f: [de ? 'Zu welchem Bundesland gehört diese Flagge?' : 'Zu welchem Land gehört diese Flagge?', ''], p: ['Tippe auf', p.n], n: [nat ? `Tippe auf ${KIND[p.k][2]}` : '', p.n], o: [de ? 'Welches Bundesland ist das?' : 'Welches Land ist das?', ''], c: [de ? 'Wie heißt die Landeshauptstadt von' : 'Wie heißt die Hauptstadt?', p.n] }[c.m];
   $('askSmall').textContent = ask[0]; $('askBig').textContent = ask[1]; $('askBig').hidden = !ask[1];
-  $('pic').hidden = c.m === 'p' || c.m === 'c'; $('pic').style.flex = '';
+  $('pic').hidden = tap || c.m === 'c'; $('pic').style.flex = '';
   $('pic').innerHTML = '';
   if (c.m === 'f') { $('pic').style.flex = typed ? '' : '1'; const im = flagImg(p, typed ? 30 : 38); $('pic').append(im); }
   if (c.m === 'o') { $('pic').innerHTML = G.outline(p.id); $('pic').style.height = 'min(34vh,320px)'; } else $('pic').style.height = '';
   $('typing').hidden = !typed; $('guess').value = ''; $('sugg').innerHTML = ''; $('sugg').hidden = c.m !== 'o';
   $('guess').placeholder = c.m === 'c' ? 'Hauptstadt' : de ? 'Bundesland' : 'Land'; $('guess').setAttribute('aria-label', $('guess').placeholder);
   $('tries').innerHTML = ''; $('tries').hidden = c.m !== 'o';
-  $('opts').hidden = typed || c.m === 'p'; $('next').hidden = true; $('msg').hidden = true;
+  $('opts').hidden = typed || tap; $('tip').hidden = c.m !== 'o'; tipText(); $('next').hidden = true; $('msg').hidden = true;
   $('giveup').hidden = !typed; $('giveup').textContent = c.m === 'o' ? 'Auflösen' : 'Weiß ich nicht';
   $('foot').hidden = !typed;
   // Bei Flaggen und vor dem ersten Umriss-Tipp gibt es keinen Globus
-  stage(c.m === 'p' || c.m === 'c');
+  stage(tap || c.m === 'c');
   if (!$('opts').hidden) options(p);
   const all = inReg(c.r), ids = new Set(all.map(x => x.id));
-  const base = { keep: c.m === 'p' }; Object.assign(base, de ? { states: true, active: new Set() } : { active: ids });
-  if (c.m === 'p') {
+  const base = { keep: tap }; Object.assign(base, de ? { states: true, active: new Set() } : { active: ids });
+  if (nat) {
+    run.left = [3, 2, 1][c.d]; const ids = new Set(listOf(c.r, 'n', p.k).map(x => x.id)), fill = new Map(), last = run.res.at(-1);
+    if (c.d < 2) run.res.forEach(r => fill.set(r.p.id, r.ok ? tint('ok') : tint('no')));
+    G.show({ keep: true, active: de ? new Set(['de']) : null, fill, marks: ids, label: new Map(), nat: { ids, lines: c.d < 2 }, tap: hits => find(hits.includes(p.id) ? p.id : hits[0]) }); if (!i || !last.ok) look(c.r);
+  } else if (c.m === 'p') {
     run.left = [3, 2, 1][c.d]; const fill = new Map();
     if (c.d < 2) run.res.forEach(r => fill.set(r.p.id, r.ok ? tint('ok') : tint('no')));
-    G.show({ ...base, fill, marks: ids, label: new Map(), tap: find }); if (!i) look();
+    G.show({ ...base, fill, marks: ids, label: new Map(), tap: find }); if (!i || !run.res.at(-1).ok) look();
   } else if (c.m === 'c') { G.show({ ...base, fill: new Map([[p.id, G.c.sun]]) }); de ? look() : G.goTo(p.id, 5); }
   else G.show({ ...base, blind: c.m === 'o', fill: new Map(), label: new Map() });
   rise([$('askSmall'), $('askBig')], 50, 14);
@@ -195,12 +240,15 @@ function options(p) {
 function finish(ok, extra) {
   const { p, c } = run; if (run.done) return; run.done = true;
   if (G.scene.blind) { G.scene.blind = false; G.scene.open = performance.now(); G.ask(); }
-  run.res.push({ p, ok, t: run.tries.length }); learn(p, ok && (c.m !== 'o' || run.tries.length <= 4));
+  run.res.push({ p, ok, t: run.tries.length });
+  if (ok) { save.coins.e++; earn(); }
+  if (run.day) { const D = save.day; D.res.push([ok, run.tries.length]); if (D.res.length === 5 && D.last !== run.day) { D.streak = D.last === run.day - 1 ? D.streak + 1 : 1; D.last = run.day; } }
+  learn(p, ok && (c.m !== 'o' || run.tries.length <= 4 && !run.tips));
   for (const b of $('opts').children) if (b.dataset.id === p.id) { b.className = 'ok'; if (ok) pulse(b); } else if (b.className === 'no') shake(b);
   $('opts').className = 'done'; if (!$('pic').hidden) (ok ? pulse : shake)($('pic').firstElementChild); if (!$('playStage').hidden) G.ping(p.id, ok ? G.c.ok : G.c.sun);
-  $('guess').blur(); $('giveup').hidden = true; $('typing').hidden = true;
+  $('guess').blur(); $('giveup').hidden = $('tip').hidden = true; $('typing').hidden = true;
   $('foot').hidden = false; $('msg').hidden = false; $('next').hidden = false;
-  const sub = extra || (c.m === 'c' ? p.n : `Hauptstadt: ${p.c}`);
+  const sub = extra || (c.m === 'c' ? p.n : c.m === 'n' ? KIND[p.k][1] : `Hauptstadt: ${p.c}`);
   const answer = c.m === 'c' ? p.c : p.n;
   $('msg').innerHTML = `<b class="${ok ? 'g' : 'r'}">${ok ? 'Richtig' : 'Leider nein'}: ${esc(answer)}</b><span>${esc(sub)}</span>`;
   rise([$('msg'), $('next')], 60, 16);
@@ -227,7 +275,7 @@ function find(id) {
     shake($('ask')); $('askSmall').textContent = `Noch ${run.left === 1 ? 'ein Versuch' : run.left + ' Versuche'}`; return;
   }
   s.fill.set(id, G.c.no); s.label.clear(); s.fill.set(p.id, G.c.sun); s.label.set(p.id, p.n);
-  c.r === 'de' ? G.ask() : G.goTo(p.id, Math.max(3, Math.min(G.k, 9)));
+  c.r === 'de' && c.m !== 'n' ? G.ask() : G.goTo(p.id, Math.max(3, Math.min(G.k, 9)));
   finish(false, `Du hast ${BY.get(id).n} angetippt`);
 }
 function note(id, text, undo) {
@@ -254,6 +302,26 @@ $('guess').oninput = () => {
   if (run?.c.m !== 'o') return; $('sugg').innerHTML = ''; $('sugg').scrollLeft = 0;
   for (const p of suggest($('guess').value)) { const b = document.createElement('button'); b.type = 'button'; b.textContent = p.n; b.onclick = () => guess(p); $('sugg').append(b); }
   if (!$('sugg').dataset.on) rise($('sugg').children, 30, 10); $('sugg').dataset.on = $('sugg').children.length ? 1 : '';
+};
+// ---- Coins und Tipps ----
+const purse = () => { $('purse').lastElementChild.textContent = coins(); };
+function earn() {
+  const to = $('purse').getBoundingClientRect(), x = to.left + 18, y = to.top + to.height / 2; if (CALM) return purse();
+  const b = document.createElement('i'); b.className = 'bit coin'; b.style.cssText = `left:${innerWidth / 2 - 14}px;top:${innerHeight * .55}px;width:28px;height:28px`; document.body.append(b);
+  b.animate([{ transform: 'scale(0) rotateY(0)' }, { transform: 'translateY(-50px) scale(1.4) rotateY(360deg)', offset: .4, easing: 'ease-in' }, { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight * .55 - 14}px) scale(.6) rotateY(720deg)` }], { duration: 800, easing: 'ease-out' }).onfinish = () => { b.remove(); purse(); pulse($('purse')); };
+}
+const TIPS = () => [run.c.r === 'w' ? 'Kontinent' : 'Lage', 'Buchstabe', 'Flagge'];
+function tipText() { if (!run || run.c.m !== 'o') return; const t = TIPS()[run.tips]; $('tip').hidden = !t || !!run.done; $('tipName').textContent = `Tipp: ${t}`; $('tip').classList.toggle('poor', coins() < TIP); }
+$('tip').onclick = () => {
+  if (!run || run.done) return; const { p, c } = run, miss = TIP - coins();
+  if (miss > 0) { shake($('tip')); $('askSmall').textContent = `Dir ${miss === 1 ? 'fehlt noch 1 Coin' : `fehlen noch ${miss} Coins`}. Jede richtige Antwort bringt einen.`; return; }
+  const e = document.createElement('div');
+  if (run.tips === 0) {
+    if (c.r === 'w') e.textContent = `Liegt in ${REG.find(r => r[0] === p.r)[1]}`;
+    else { const used = new Set(run.tries.map(t => t.id)), [km, x] = inReg(c.r).filter(x => x !== p && !used.has(x.id)).map(x => [G.dist(x.id, p.id), x]).sort((a, b) => a[0] - b[0])[0]; e.textContent = km ? `In der Nähe: ${x.n}` : `Nachbar: ${x.n}`; }
+  } else if (run.tips === 1) e.textContent = `Beginnt mit ${p.n[0]}`;
+  else { const im = new Image(); im.src = flagUrl(p.id); im.alt = 'Flagge als Tipp'; im.style.aspectRatio = p.ar; e.className = 'fl'; e.append(im); }
+  save.coins.s += TIP; run.tips++; store(); purse(); pulse($('purse')); $('tips').append(e); pop(e); tipText();
 };
 // 0 = weit weg (rot), 1 = direkt daneben (grün)
 const heat = t => { const s = [[200, 40, 32], [238, 120, 40], [250, 205, 60], [150, 205, 70], [70, 180, 85]], x = Math.max(0, Math.min(.999, t)) * 4, i = x | 0; return `rgb(${s[i].map((v, j) => Math.round(v + (s[i + 1][j] - v) * (x - i))).join()})`; };
@@ -282,19 +350,21 @@ $('giveup').onclick = () => {
 function end() { screen('end', result); }
 function result() {
   G.mount($('endStage'), true, .84);
-  const { res, c } = run, ok = res.filter(r => r.ok).length, bad = res.filter(r => !r.ok), de = c.r === 'de', q = ok / res.length;
+  const { res, c, ms, day } = run, ok = res.filter(r => r.ok).length, bad = res.filter(r => !r.ok), de = c.r === 'de', q = ok / res.length;
   const t0 = performance.now(), count = t => { const u = CALM ? 1 : Math.min(1, Math.max(0, t - t0) / 900); $('score').textContent = `${Math.round(ok * (1 - (1 - u) ** 3))} von ${res.length}`; if (u < 1) requestAnimationFrame(count); }; count(t0);
   const arc = $('ring').lastElementChild; arc.style.opacity = q ? 1 : 0; arc.style.strokeDasharray = `${q * 100} 200`; move(arc, [{ strokeDasharray: '0 200' }, { strokeDasharray: `${q * 100} 200` }], 1200, { delay: 150 });
   const avg = res.filter(r => r.ok).reduce((a, r) => a + r.t, 0) / (ok || 1);
-  $('scoreText').textContent = c.m === 'o' && ok ? `im Schnitt ${avg.toLocaleString('de', { maximumFractionDigits: 1 })} Versuche pro Umriss` : q === 1 ? 'Alles richtig' : q >= .7 ? 'Starke Runde' : q >= .4 ? 'Die Fehler unten kannst du direkt üben' : 'Das wird mit jeder Runde mehr';
-  $('list').innerHTML = [...bad, ...res.filter(r => r.ok)].map(({ p, ok }) => `<li><img src="${flagUrl(p.id)}" alt=""><div>${esc(p.n)}<small>${esc(p.c)}</small></div><span style="color:var(--${ok ? 'ok' : 'no'})">${ok ? 'Richtig' : 'Falsch'}</span></li>`).join(''); $('list').scrollTop = 0;
-  $('retry').hidden = !bad.length; $('retry').textContent = bad.length === 1 ? 'Fehler üben' : `${bad.length} Fehler üben`; $('retry').onclick = () => start(shuffle(bad.map(r => r.p)));
-  G.show({ ...(de ? { states: true, active: new Set() } : {}), fill: new Map(res.map(r => [r.p.id, r.ok ? G.c.ok : G.c.no])) }); G.spin = c.r === 'w'; look();
+  $('scoreText').textContent = day ? `Tagesrätsel geschafft, ${save.day.streak} ${save.day.streak === 1 ? 'Tag' : 'Tage'} in Folge` : c.m === 'o' && ok && !ms ? `im Schnitt ${avg.toLocaleString('de', { maximumFractionDigits: 1 })} Versuche pro Umriss` : q === 1 ? 'Alles richtig' : q >= .7 ? 'Starke Runde' : q >= .4 ? 'Die Fehler unten kannst du direkt üben' : 'Das wird mit jeder Runde mehr';
+  $('list').innerHTML = [...bad, ...res.filter(r => r.ok)].map(({ p, ok }) => `<li>${p.k ? `<svg class="ico" viewBox="0 0 24 24">${ICON.n}</svg>` : `<img src="${flagUrl(p.id)}" alt="">`}<div>${esc(p.n)}<small>${esc(p.k ? KIND[p.k][1] : p.c)}</small></div><span style="color:var(--${ok ? 'ok' : 'no'})">${ok ? 'Richtig' : 'Falsch'}</span></li>`).join(''); $('list').scrollTop = 0;
+  $('retry').hidden = !bad.length; $('retry').textContent = bad.length === 1 ? 'Fehler üben' : `${bad.length} Fehler üben`; $('retry').onclick = () => ms ? start(bad.map(r => r.p), bad.map(r => ms[res.indexOf(r)])) : start(shuffle(bad.map(r => r.p)));
+  $('again').hidden = !!ms;
+  const nat = c.m === 'n';
+  G.show({ ...(nat ? { nat: { ids: new Set(res.map(r => r.p.id)) }, active: de ? new Set(['de']) : null } : de ? { states: true, active: new Set() } : {}), fill: new Map(res.map(r => [r.p.id, r.ok ? G.c.ok : G.c.no])) }); G.spin = c.r === 'w'; look(c.r);
   pop($('endStage')); rise([$('sum'), ...[...$('list').children].slice(0, 9), $('acts')], 50, 24, 120); if (q >= .7) setTimeout(confetti, 350);
 }
 $('start').onclick = () => start(); $('again').onclick = () => start(); $('next').onclick = next;
 $('back').onclick = goHome;
-$('quit').onclick = () => { clearTimeout(auto); clearTimeout(hush); if (run.res.length) end(); else goHome(); };
+$('quit').onclick = () => { clearTimeout(auto); clearTimeout(hush); if (run.res.length && !run.day) end(); else goHome(); };
 $('zin').onclick = () => G.zoom(1.8); $('zout').onclick = () => G.zoom(1 / 1.8);
 addEventListener('keydown', e => { if (!run || $('play').hidden) return; if (e.key === 'Enter' && run.done && e.target.id !== 'next') { e.preventDefault(); next(); } else if (/^[1-4]$/.test(e.key) && !run.typed) $('opts').children[e.key - 1]?.click(); });
 
@@ -342,14 +412,14 @@ async function intro() {
 // ---- Laden ----
 (async () => {
   const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f + ' ' + r.status); return r.json(); };
-  const [map, places, flags] = await Promise.all([get('map.json'), get('places.json'), get('flags.json')]);
-  P = places; BY = new Map(P.map(p => [p.id, p])); FLAG = flags; G = new Globe(map);
+  const [map, places, flags, nature] = await Promise.all(['map', 'places', 'flags', 'nature'].map(f => get(f + '.json')));
+  P = places; N = nature.items; BY = new Map([...P, ...N].map(p => [p.id, p])); FLAG = flags; G = new Globe(map, nature);
   // Laufende Runde überlebt ein Neuladen nach einem Update
   const hot = window.claude?.hot;
-  hot?.snapshot?.(() => run && shown === 'play' ? { c: run.c, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});
+  hot?.snapshot?.(() => run && shown === 'play' && !run.day ? { c: run.c, ms: run.ms, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});
   const boot = d => {
     const q = d?.q?.map(i => BY.get(i)).filter(Boolean);
-    if (q?.length && d.i < q.length) { $('load').hidden = true; for (const s of ['home', 'play']) $(s).hidden = s !== 'play'; shown = 'play'; title(); save.cfg = { ...d.c }; run = { c: { ...d.c }, q, i: d.i, res: d.res.map(([i, ok, t]) => ({ p: BY.get(i), ok, t })) }; G.mount($('playStage')); question(); look(); } else intro();
+    if (q?.length && d.i < q.length) { $('load').hidden = true; for (const s of ['home', 'play']) $(s).hidden = s !== 'play'; shown = 'play'; title(); save.cfg = { ...d.c }; run = { c: { ...d.c }, ms: d.ms, q, i: d.i, res: d.res.map(([i, ok, t]) => ({ p: BY.get(i), ok, t })) }; G.mount($('playStage')); question(); look(); } else intro();
   };
   await document.fonts?.load('900 30px Nunito').catch(() => {});
   hot?.ready ? hot.ready(boot) : boot(hot?.data);

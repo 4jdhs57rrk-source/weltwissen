@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Weltwissen</title>
-<meta name="claude:search" content="Geografie-Quiz auf Deutsch mit einem drehbaren Globus. Man wählt Welt, einen Kontinent oder Deutschland, dann Flaggen, Länder finden, Umriss oder Hauptstädte in drei Schwierigkeitsstufen. Weiße Seite, blauer Globus, gelbe Akzente, runde Formen, animierter Start. Ähnlich wie Seterra, Worldle und Globle.">
+<meta name="claude:search" content="Geografie-Quiz auf Deutsch mit einem drehbaren Globus. Man wählt Welt, einen Kontinent oder Deutschland, dann Flaggen, Länder finden, Umriss, Hauptstädte oder Natur (Flüsse, Gebirge, Meere) in drei Schwierigkeitsstufen. Weiße Seite, blauer Globus, gelbe Akzente, runde Formen, animierter Start, dazu Tagesrätsel mit Serie und Coins für Tipps. Ähnlich wie Seterra, Worldle und Globle.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Weltwissen">
@@ -18,7 +18,7 @@
 </head>
 <body>
 <main id="home" class="screen">
-  <header><h1 aria-label="Weltwissen"></h1><button id="info" class="round" aria-label="Info"><svg viewBox="0 0 24 24"><path d="M12 11v6M12 7v.01"/></svg></button></header>
+  <header><h1 aria-label="Weltwissen"></h1><div id="coins" class="purse" role="img"><i class="coin"></i><b></b></div><button id="info" class="round" aria-label="Info"><svg viewBox="0 0 24 24"><path d="M12 11v6M12 7v.01"/></svg></button></header>
   <div class="stage" id="homeStage"></div>
   <div id="panel">
     <div id="regions" role="group" aria-label="Gebiet"></div>
@@ -29,10 +29,11 @@
 <main id="play" class="screen" hidden>
   <div id="top">
     <button id="quit" class="round" aria-label="Runde beenden"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
-    <div id="bar"><i></i></div><div id="num"></div>
+    <div id="bar"><i></i></div><div id="num"></div><div id="purse" class="purse"><i class="coin"></i><b></b></div>
   </div>
   <div id="ask"><p id="askSmall"></p><h2 id="askBig"></h2></div>
   <div id="pic"></div>
+  <div id="tips"></div>
   <div id="typing">
     <form id="form" autocomplete="off"><input id="guess" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button class="big" id="send">Prüfen</button></form>
     <div id="sugg"></div>
@@ -40,7 +41,7 @@
   <div id="tries"></div>
   <div class="stage" id="playStage"><div id="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button></div></div>
   <div id="opts"></div>
-  <div id="foot" aria-live="polite"><p id="msg"></p><button class="big" id="next">Weiter</button><button class="plain" id="giveup">Auflösen</button></div>
+  <div id="foot" aria-live="polite"><p id="msg"></p><button class="big" id="next">Weiter</button><div id="help"><button class="plain" id="tip"><span id="tipName"></span><span class="cost"><i class="coin"></i>10</span></button><button class="plain" id="giveup">Auflösen</button></div></div>
 </main>
 
 <main id="end" class="screen" hidden>
@@ -55,6 +56,7 @@
     <i id="grab"></i>
     <h2 id="shTitle"></h2><p id="shSub"></p>
     <div id="setup">
+      <div class="seg" id="kinds" role="group" aria-label="Art" hidden></div>
       <div class="seg" id="diffs" role="group" aria-label="Schwierigkeit"></div>
       <p id="desc"></p>
       <div class="seg" id="lens" role="group" aria-label="Anzahl Fragen"></div>
@@ -62,7 +64,8 @@
     </div>
     <div id="about">
       <p id="install"><b>Als App nutzen</b>Auf dem iPhone in Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Auf Android im Browser-Menü „App installieren“ wählen.</p>
-      <p><b>Quellen</b>Karten: Natural Earth und deutschlandGeoJSON. Flaggen: flag-icons und region-flags. Schrift: Nunito.</p>
+      <p><b>Coins</b>Jede richtige Antwort bringt einen Coin. Im Umriss-Modus kostet ein Tipp 10 Coins.</p>
+      <p><b>Quellen</b>Karten: Natural Earth und deutschlandGeoJSON. Flaggen: flag-icons und region-flags. Lage der deutschen Mittelgebirge: vereinfacht. Schrift: Nunito.</p>
       <button class="plain" id="close">Schließen</button>
     </div>
   </section>
