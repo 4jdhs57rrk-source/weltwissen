@@ -57,6 +57,17 @@ function draw(list, m, n) {
   return shuffle(list.map(p => [Math.random() ** (1 / w(p)), p]).sort((a, b) => b[0] - a[0]).slice(0, n || 999).map(x => x[1]));
 }
 const coins = () => save.coins.e - save.coins.s;
+// ---- Was eine richtige Antwort wert ist: je Spielart leicht, mittel, schwer ----
+const WORTH = { f: [1, 2, 4], p: [1, 2, 3], c: [1, 2, 5], n: [1, 3, 4], o: [2, 3, 5] };
+const clean = n => n > 20 ? 25 : n === 20 ? 12 : n >= 10 ? 5 : 0; // Bonus für eine Runde ohne Fehler
+const word = n => `${n.toLocaleString('de')} ${n === 1 ? 'Coin' : 'Coins'}`;
+function worth(p) { // vor learn() aufrufen, denn das überschreibt den letzten Stand
+  const { c, tips, tries, day } = run, k = c.m + ':' + p.id, t = save.know[k];
+  const slow = tips || (c.m === 'o' ? tries.length > 4 : c.m === 'p' || c.m === 'n' ? tries.length > 1 : false);
+  if (day) return slow ? 1 : 2;
+  if (t !== undefined && new Date(Math.abs(t) * 1000).toDateString() === new Date().toDateString()) return 1; // heute schon dran gewesen
+  return (slow ? 1 : WORTH[c.m][c.d]) + (due(k) ? 1 : 0);
+}
 const cfg = () => save.cfg;
 const guards = () => save.shop.b - save.shop.u;
 
@@ -193,7 +204,8 @@ function setup(open = true) {
   choose('diffs', [[0, 'Leicht'], [1, 'Mittel'], [2, 'Schwer']], 'd', again); choose('lens', [[5, '5'], [10, '10'], [20, '20'], [0, 'Alle']], 'n', again);
   if (nat) choose('kinds', [['a', 'Alles'], ...Object.entries(KIND).filter(([k]) => listOf(c.r, 'n', k).length).map(([k, v]) => [k, v[0]])], 'k', again);
   const text = `${m[de ? 4 : 3][c.d]}${nat ? `, ${n} insgesamt` : `, ${n} ${de ? 'Bundesländer' : 'Länder'}`}`;
-  if ($('desc').textContent !== text) { $('desc').textContent = text; if (!open) move($('desc'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 320); }
+  const len = Math.min(c.n || 999, n), pay = `${word(WORTH[c.m][c.d])} pro Antwort${clean(len) ? `, ${clean(len)} extra ohne Fehler` : ''}`;
+  if ($('desc').textContent !== text + pay) { $('desc').innerHTML = `${text}<span><i class="coin"></i>${pay}</span>`; if (!open) move($('desc'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 320); }
 }
 function sheet() { $('sheet').hidden = false; move($('shade'), [{ opacity: 0 }, { opacity: 1 }], 280); move(card, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 520); }
 async function shut() { if ($('sheet').hidden) return; const y = card.style.transform || 'none'; move($('shade'), [{ opacity: 1 }, { opacity: 0 }], 230, { fill: 'both' }); await move(card, [{ transform: y }, { transform: 'translateY(105%)' }], 230, { easing: 'ease-in', fill: 'both' }).done; $('sheet').hidden = true; card.style.transform = ''; for (const e of [card, $('shade')]) e.getAnimations().forEach(a => a.cancel()); }
@@ -217,14 +229,14 @@ addEventListener('resize', () => ['regions', 'diffs', 'lens', 'kinds', 'theme', 
 const today = () => { const d = new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
 const DAY = ['f', 'f', 'f', 'c', 'o'];
 function daily() {
-  const t = today(); if (save.day.id !== t) { save.day.id = t; save.day.res = []; }
+  const t = today(); if (save.day.id !== t) { save.day.id = t; save.day.res = []; save.day.won = 0; }
   let a = t * 2654435761 >>> 0; const rnd = () => { a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
   const all = inReg('w'), easy = all.filter(p => p.e), used = [];
   for (const l of [easy, easy, all, easy, easy]) { let p; do p = l[rnd() * l.length | 0]; while (used.includes(p)); used.push(p); }
   const res = save.day.res.map(([ok, t], i) => ({ p: used[i], ok, t }));
-  play({ c: { r: 'w', d: 0, n: 5, k: 'a', m: 'f' }, q: used, ms: DAY, day: t, i: res.length, res });
+  play({ c: { r: 'w', d: 0, n: 5, k: 'a', m: 'f' }, q: used, ms: DAY, day: t, i: res.length, res, won: save.day.won || 0 });
 }
-function start(list, ms) { const c = cfg(); play({ c: { ...c, ...(ms ? { r: 'w', d: 0 } : {}) }, q: list || draw(pool(c), c.m, c.n), ms, i: 0, res: [] }); }
+function start(list, ms) { const c = cfg(); play({ c: { ...c, ...(ms ? { r: 'w', d: 0 } : {}) }, q: list || draw(pool(c), c.m, c.n), drill: !!list, ms, i: 0, res: [] }); }
 function play(r) {
   run = r; if (r.i >= r.q.length) return end();
   G.spin = false;
@@ -289,9 +301,10 @@ function options(p) {
 function finish(ok, extra) {
   const { p, c } = run; if (run.done) return; run.done = true;
   if (G.scene.blind) { G.scene.blind = false; G.scene.open = performance.now(); G.ask(); }
+  const gain = ok ? worth(p) : 0; run.won = (run.won || 0) + gain; save.coins.e += gain;
   run.res.push({ p, ok, t: run.tries.length });
-  if (ok) { save.coins.e++; earn(); SND.ok(); } else SND.no();
-  if (run.day) { const D = save.day; D.res.push([ok, run.tries.length]); if (D.res.length === 5 && D.last !== run.day) { const gap = run.day - D.last - 1, kept = D.last && gap <= guards(); if (kept && gap) { save.shop.u += gap; run.kept = true; } D.streak = kept ? D.streak + 1 : 1; D.last = run.day; } }
+  if (ok) { earn(gain); SND.ok(); } else SND.no();
+  if (run.day) { const D = save.day; D.res.push([ok, run.tries.length]); if (D.res.length === 5 && D.last !== run.day) { const gap = run.day - D.last - 1, kept = D.last && gap <= guards(); if (kept && gap) { save.shop.u += gap; run.kept = true; } D.streak = kept ? D.streak + 1 : 1; D.last = run.day; run.extra = 5 + Math.min(10, D.streak); save.coins.e += run.extra; run.won += run.extra; } D.won = run.won; }
   learn(p, ok && (c.m !== 'o' || run.tries.length <= 4 && !run.tips));
   for (const b of $('opts').children) if (b.dataset.id === p.id) { b.className = 'ok'; if (ok) pulse(b); } else if (b.className === 'no') shake(b);
   $('opts').className = 'done'; if (!$('pic').hidden) (ok ? pulse : shake)($('pic').firstElementChild); if (!$('playStage').hidden) G.ping(p.id, ok ? G.c.ok : G.c.sun);
@@ -299,7 +312,7 @@ function finish(ok, extra) {
   $('foot').hidden = false; $('msg').hidden = false; $('next').hidden = false;
   const sub = extra || (c.m === 'c' ? p.n : c.m === 'n' ? KIND[p.k][1] : `Hauptstadt: ${p.c}`);
   const answer = c.m === 'c' ? p.c : p.n;
-  $('msg').innerHTML = `<b class="${ok ? 'g' : 'r'}">${ok ? 'Richtig' : 'Leider nein'}: ${esc(answer)}</b><span>${esc(sub)}</span>`;
+  $('msg').innerHTML = `<b class="${ok ? 'g' : 'r'}">${ok ? 'Richtig' : 'Leider nein'}: ${esc(answer)}${gain ? `<em aria-label="${word(gain)}">+${gain}<i class="coin"></i></em>` : ''}</b><span>${esc(sub)}</span>`;
   rise([$('msg'), $('next')], 60, 16);
   $('next').textContent = run.i + 1 < run.q.length ? 'Weiter' : 'Ergebnis ansehen';
   $('bar').firstElementChild.style.width = (run.i + 1) / run.q.length * 100 + '%';
@@ -353,17 +366,18 @@ $('guess').oninput = () => {
   if (!$('sugg').dataset.on) rise($('sugg').children, 30, 10); $('sugg').dataset.on = $('sugg').children.length ? 1 : '';
 };
 // ---- Coins und Tipps ----
-const purse = () => { $('purse').lastElementChild.textContent = coins(); };
-function earn() {
-  const to = $('purse').getBoundingClientRect(), x = to.left + 18, y = to.top + to.height / 2; if (CALM) { SND.coin(); return purse(); }
-  const b = document.createElement('i'); b.className = 'bit coin'; b.style.cssText = `left:${innerWidth / 2 - 14}px;top:${innerHeight * .55}px;width:28px;height:28px`; document.body.append(b);
-  b.animate([{ transform: 'scale(0) rotateY(0)' }, { transform: 'translateY(-50px) scale(1.4) rotateY(360deg)', offset: .4, easing: 'ease-in' }, { transform: `translate(${x - innerWidth / 2}px,${y - innerHeight * .55 - 14}px) scale(.6) rotateY(720deg)` }], { duration: 800, easing: 'ease-out' }).onfinish = () => { b.remove(); purse(); pulse($('purse')); SND.coin(); };
+const purse = (rest = 0) => { $('purse').lastElementChild.textContent = coins() - rest; };
+// Jede Münze fliegt einzeln, der Zähler steigt beim Landen
+function earn(n) {
+  const to = $('purse').getBoundingClientRect(), x = to.left + 18, y = to.top + to.height / 2; const p = run.p; if (CALM) { SND.coin(); return purse(); }
+  for (let i = 0; i < n; i++) { const b = document.createElement('i'), X = innerWidth / 2 + (i - (n - 1) / 2) * 34; b.className = 'bit coin'; b.style.cssText = `left:${X - 14}px;top:${innerHeight * .55}px;width:28px;height:28px`; document.body.append(b);
+  b.animate([{ transform: 'scale(0) rotateY(0)' }, { transform: 'translateY(-50px) scale(1.4) rotateY(360deg)', offset: .4, easing: 'ease-in' }, { transform: `translate(${x - X}px,${y - innerHeight * .55 - 14}px) scale(.6) rotateY(720deg)` }], { duration: 800, delay: i * 90, fill: 'backwards', easing: 'ease-out' }).onfinish = () => { b.remove(); if (run?.p === p) purse(n - 1 - i); else purse(); pulse($('purse')); SND.coin(); }; }
 }
 const TIPS = () => [run.c.r === 'w' ? 'Kontinent' : 'Lage', 'Buchstabe', 'Flagge'];
 function tipText() { if (!run || run.c.m !== 'o') return; const t = TIPS()[run.tips]; $('tip').hidden = !t || !!run.done; $('tipName').textContent = `Tipp: ${t}`; $('tip').classList.toggle('poor', coins() < TIP); }
 $('tip').onclick = () => {
   if (!run || run.done) return; const { p, c } = run, miss = TIP - coins();
-  if (miss > 0) { shake($('tip')); $('askSmall').textContent = `Dir ${miss === 1 ? 'fehlt noch 1 Coin' : `fehlen noch ${miss} Coins`}. Jede richtige Antwort bringt einen.`; return; }
+  if (miss > 0) { shake($('tip')); $('askSmall').textContent = `Dir ${miss === 1 ? 'fehlt noch 1 Coin' : `fehlen noch ${miss} Coins`}. Richtige Antworten bringen neue.`; return; }
   const e = document.createElement('div');
   if (run.tips === 0) {
     if (c.r === 'w') e.textContent = `Liegt in ${REG.find(r => r[0] === p.r)[1]}`;
@@ -396,7 +410,11 @@ $('giveup').onclick = () => {
 };
 
 // ---- Ergebnis ----
-function end() { screen('end', result); }
+function end() {
+  const r = run, n = r.res.length; // Bonus nur für ganze Runden, nicht beim Fehlerüben
+  if (!r.day && !r.ms && !r.drill && !r.extra && n === r.q.length && r.res.every(x => x.ok) && clean(n)) { r.extra = clean(n); r.won = (r.won || 0) + r.extra; save.coins.e += r.extra; store(); }
+  screen('end', result);
+}
 function result() {
   G.mount($('endStage'), true, .84);
   const { res, c, ms, day } = run, ok = res.filter(r => r.ok).length, bad = res.filter(r => !r.ok), de = c.r === 'de', q = ok / res.length;
@@ -404,6 +422,8 @@ function result() {
   const arc = $('ring').lastElementChild; arc.style.opacity = q ? 1 : 0; arc.style.strokeDasharray = `${q * 100} 200`; move(arc, [{ strokeDasharray: '0 200' }, { strokeDasharray: `${q * 100} 200` }], 1200, { delay: 150 });
   const avg = res.filter(r => r.ok).reduce((a, r) => a + r.t, 0) / (ok || 1);
   $('scoreText').textContent = day ? `Tagesrätsel geschafft, ${save.day.streak} ${save.day.streak === 1 ? 'Tag' : 'Tage'} in Folge${run.kept ? '. Dein Serien-Schutz hat die Serie gerettet' : ''}` : c.m === 'o' && ok && !ms ? `im Schnitt ${avg.toLocaleString('de', { maximumFractionDigits: 1 })} Versuche pro Umriss` : q === 1 ? 'Alles richtig' : q >= .7 ? 'Starke Runde' : q >= .4 ? 'Die Fehler unten kannst du direkt üben' : 'Das wird mit jeder Runde mehr';
+  $('gain').hidden = !run.won; $('gain').innerHTML = `<i class="coin"></i>+${run.won}${run.extra ? `<small>davon ${run.extra} ${day ? 'fürs Tagesrätsel' : 'ohne Fehler'}</small>` : ''}`;
+  if (run.won) { pop($('gain'), { delay: 700 }); if (run.extra) setTimeout(SND.coin, 750); }
   $('list').innerHTML = [...bad, ...res.filter(r => r.ok)].map(({ p, ok }) => `<li>${p.k ? `<svg class="ico" viewBox="0 0 24 24">${ICON.n}</svg>` : `<img src="${flagUrl(p.id)}" alt="">`}<div>${esc(p.n)}<small>${esc(p.k ? KIND[p.k][1] : p.c)}</small></div><span style="color:var(--${ok ? 'ok' : 'no'})">${ok ? 'Richtig' : 'Falsch'}</span></li>`).join(''); $('list').scrollTop = 0;
   $('retry').hidden = !bad.length; $('retry').textContent = bad.length === 1 ? 'Fehler üben' : `${bad.length} Fehler üben`; $('retry').onclick = () => ms ? start(bad.map(r => r.p), bad.map(r => ms[res.indexOf(r)])) : start(shuffle(bad.map(r => r.p)));
   $('again').hidden = !!ms;
@@ -509,10 +529,10 @@ async function intro() {
   P = places; N = nature.items; BY = new Map([...P, ...N].map(p => [p.id, p])); FLAG = flags; G = new Globe(map, nature); dress(); FX.onRun = on => { G.slow = on; if (!on) { G.pace = 0; G.ask(); } };
   // Laufende Runde überlebt ein Neuladen nach einem Update
   const hot = window.claude?.hot;
-  hot?.snapshot?.(() => run && shown === 'play' && !run.day ? { c: run.c, ms: run.ms, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});
+  hot?.snapshot?.(() => run && shown === 'play' && !run.day ? { c: run.c, ms: run.ms, won: run.won, drill: run.drill, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});
   const boot = d => {
     const q = d?.q?.map(i => BY.get(i)).filter(Boolean);
-    if (q?.length && d.i < q.length) { $('load').hidden = true; for (const s of ['home', 'play']) $(s).hidden = s !== 'play'; shown = 'play'; title(); save.cfg = { ...save.cfg, ...d.c }; run = { c: { ...d.c }, ms: d.ms, q, i: d.i, res: d.res.map(([i, ok, t]) => ({ p: BY.get(i), ok, t })) }; G.mount($('playStage')); question(); look(); } else intro();
+    if (q?.length && d.i < q.length) { $('load').hidden = true; for (const s of ['home', 'play']) $(s).hidden = s !== 'play'; shown = 'play'; title(); save.cfg = { ...save.cfg, ...d.c }; run = { c: { ...d.c }, ms: d.ms, won: d.won, drill: d.drill, q, i: d.i, res: d.res.map(([i, ok, t]) => ({ p: BY.get(i), ok, t })) }; G.mount($('playStage')); question(); look(); } else intro();
   };
   await document.fonts?.load('900 30px Nunito').catch(() => {});
   hot?.ready ? hot.ready(boot) : boot(hot?.data);
