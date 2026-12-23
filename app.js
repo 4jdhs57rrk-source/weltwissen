@@ -169,7 +169,7 @@ function question() {
     if (c.d < 2) run.res.forEach(r => fill.set(r.p.id, r.ok ? tint('ok') : tint('no')));
     G.show({ ...base, fill, marks: ids, label: new Map(), tap: find }); if (!i) look();
   } else if (c.m === 'c') { G.show({ ...base, fill: new Map([[p.id, G.c.sun]]) }); de ? look() : G.goTo(p.id, 5); }
-  else G.show({ ...base, fill: new Map(), label: new Map() });
+  else G.show({ ...base, blind: c.m === 'o', fill: new Map(), label: new Map() });
   rise([$('askSmall'), $('askBig')], 50, 14);
   if (!$('pic').hidden) move($('pic').firstElementChild, [{ opacity: 0, transform: 'translateX(70px) rotate(3deg) scale(.9)' }, { opacity: 1, transform: 'none' }], 620);
   $('opts').className = ''; rise($('opts').children, 55, 26, 90); if (typed) rise([$('typing'), $('giveup')], 60, 18, 120);
@@ -194,6 +194,7 @@ function options(p) {
 
 function finish(ok, extra) {
   const { p, c } = run; if (run.done) return; run.done = true;
+  if (G.scene.blind) { G.scene.blind = false; G.scene.open = performance.now(); G.ask(); }
   run.res.push({ p, ok, t: run.tries.length }); learn(p, ok && (c.m !== 'o' || run.tries.length <= 4));
   for (const b of $('opts').children) if (b.dataset.id === p.id) { b.className = 'ok'; if (ok) pulse(b); } else if (b.className === 'no') shake(b);
   $('opts').className = 'done'; if (!$('pic').hidden) (ok ? pulse : shake)($('pic').firstElementChild); if (!$('playStage').hidden) G.ping(p.id, ok ? G.c.ok : G.c.sun);

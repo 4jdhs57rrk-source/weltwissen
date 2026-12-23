@@ -83,10 +83,16 @@ class Globe {
     x.lineJoin = 'round';
     // Neue Farben blenden weich ein
     const age = (id, col) => { let s = this.seen.get(id); if (!s || s.col !== col) this.seen.set(id, s = { col, t0: now }); const u = this.calm ? 1 : Math.min(1, (now - s.t0) / 420); if (u < 1) busy = true; return ease(u); };
+    // Umriss-Modus: noch nicht getippte Länder bleiben unsichtbar (blind) und erscheinen erst nach der Lösung (open)
+    const veil = s.blind ? 0 : s.open && !this.calm ? ease(Math.min(1, (now - s.open) / 800)) : 1; if (s.open && veil < 1) busy = true;
+    if (veil < 1 && !s.states) { x.beginPath(); path(this.grid ??= d3.geoGraticule10()); x.lineWidth = 1; x.strokeStyle = `rgba(255,255,255,${.2 * (1 - veil)})`; x.stroke(); }
     const paint = (list, active, states) => {
+      const hide = states || !s.states ? veil : 1;
       for (const f of list) {
+        if (hide === 0 && !s.fill?.has(f.id)) continue;
         if (f.flat || d3.geoDistance(f.mid, mid) > f.r + this.vis + .02) continue;
         const own = s.fill?.get(f.id);
+        x.globalAlpha = this.landA * (s.fill?.has(f.id) ? 1 : hide);
         x.beginPath(); path(f);
         const base = !active || active.has(f.id) ? c.land : c.dim, a = own ? age(f.id, own) : 1;
         if (a < 1 || !own) { x.fillStyle = base; x.fill(); }
