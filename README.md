@@ -1,4 +1,4 @@
-# Weltwissen
+# Globle
 
 Geografie-Quiz als Web-App: Flaggen, Länder finden, Umrisse, Hauptstädte und Natur (Flüsse, Gebirge, Meere) für die ganze Welt, einzelne Kontinente und Deutschland. Dazu Tagesrätsel mit Serie, Wiederholen nach Lernstufen, Coins für Tipps und ein Shop mit Stilen, Globen und Konfetti. Hell- und Dunkelmodus, abschaltbare Töne.
 

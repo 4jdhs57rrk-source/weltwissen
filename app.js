@@ -489,7 +489,7 @@ addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive
 $('guess').addEventListener('blur', () => scrollTo(0, 0));
 
 // ---- Startanimation: Kugel, Umlaufbahn, Kontinente, Name, dann gleitet alles an seinen Platz ----
-function title() { const h = $('home').querySelector('h1'); h.innerHTML = [...'Weltwissen'].map(l => `<span>${l}</span>`).join(''); return h; }
+function title() { const h = $('home').querySelector('h1'); h.innerHTML = [...'Globle'].map(l => `<span>${l}</span>`).join(''); return h; }
 async function intro() {
   const h = title(), L = $('load'), v = REG.find(x => x[0] === cfg().r); home();
   if (CALM) { look(); L.hidden = true; return; }
@@ -509,7 +509,7 @@ async function intro() {
   await wait(400);
   ring.animate([{ scale: 1, opacity: 1 }, { scale: 2.6, opacity: 0 }], { duration: 750, easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' });
   // Buchstaben springen einzeln unter dem Globus hoch
-  const hb = h.getBoundingClientRect(), s = Math.min(1.5, (innerWidth - 48) / hb.width), big = `translate(${innerWidth / 2 - hb.left - hb.width * s / 2}px,${b.bottom + 34 - hb.top}px) scale(${s})`;
+  const hb = h.getBoundingClientRect(), wide = h.lastChild.getBoundingClientRect().right - hb.left, s = Math.min(2, (innerWidth - 48) / wide), big = `translate(${innerWidth / 2 - hb.left - wide * s / 2}px,${b.bottom + 34 - hb.top}px) scale(${s})`;
   h.style.cssText = `position:relative;z-index:8;transform-origin:0 0;transform:${big}`;
   [...h.children].forEach((l, i) => move(l, [{ opacity: 0, transform: 'translateY(34px) rotate(8deg) scale(.5)' }, { opacity: 1, transform: 'none' }], 560, { easing: SPRING, delay: i * 42 }));
   await wait(1150);
