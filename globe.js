@@ -4,7 +4,7 @@ class Globe {
     this.map = map; this.hi = this.prep(map.hi); this.lo = this.prep(map.lo); this.states = this.prep(map.states);
     this.by = new Map([...this.hi, ...this.states].map(f => [f.id, f]));
     this.natal(nature);
-    this.lon = 10; this.lat = 25; this.k = 1; this.spin = false; this.fit = .96; this.landA = 1; this.seen = new Map(); this.pings = []; this.v = null;
+    this.lon = 10; this.lat = 25; this.k = 1; this.roll = 0; this.spin = false; this.fit = .96; this.landA = 1; this.seen = new Map(); this.pings = []; this.v = null;
     this.scene = {};
     this.cv = document.createElement('canvas'); this.cx = this.cv.getContext('2d');
     this.cv.setAttribute('role', 'img'); this.cv.setAttribute('aria-label', 'Globus');
@@ -79,16 +79,19 @@ class Globe {
     this.cv.width = w * d; this.cv.height = h * d; this.cx.setTransform(d, 0, 0, d, 0, 0); this.draw();
   }
   show(scene) { this.scene = scene; if (!scene.keep) this.seen.clear(); this.ask(); }
-  // Menü, Shop und Ergebnis: zwei Sekunden nach dem Loslassen wieder gerade ausrichten, dann weiterdrehen
+  // Zwei Sekunden nach dem Loslassen sanft in die Ausgangslage zurück. Wer im Spiel hineingezoomt hat, behält seinen Ausschnitt.
   settle() {
-    clearTimeout(this.back); if (!this.lens || !this.rest) return; this.hold = true; this.pace = 0;
-    this.back = setTimeout(() => { if (this.ptr.size) return; this.hold = false; this.go(this.spin ? this.lon : this.rest[0], this.rest[1], this.rest[2], 1500); }, 2000);
+    clearTimeout(this.back); if (!this.rest) return; this.hold = true; this.pace = 0;
+    this.back = setTimeout(() => { if (this.ptr.size || this.fly) return; const [lon, lat, k] = this.rest; this.hold = false;
+      if (!this.lens && this.k > k * 1.15) return;
+      const to = this.spin ? this.lon : lon, far = d3.geoDistance([this.lon, this.lat], [to, lat]) + Math.abs(this.roll) / 57.3 + Math.abs(Math.log(this.k / k)); if (far < .002) return this.ask();
+      this.go(to, lat, k, Math.min(2400, 1300 + far * 600)); }, 2000);
   }
   ask() { if (!this.raf) this.raf = requestAnimationFrame(t => { this.raf = 0; this.tick(t); this.draw(); }); }
   tick(t) {
     if (this.fly) {
       const f = this.fly; f.t0 ??= t; const u = Math.min(1, (t - f.t0) / f.ms), e = f.ease ? 1 - (1 - u) ** 3 : u < .5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2;
-      this.lon = f.a[0] + f.d * e; this.lat = f.a[1] + (f.b[1] - f.a[1]) * e; this.k = Math.exp(Math.log(f.a[2]) + (Math.log(f.b[2]) - Math.log(f.a[2])) * e);
+      this.lon = f.a[0] + f.d * e; this.lat = f.a[1] + (f.b[1] - f.a[1]) * e; this.roll = (f.a[3] || 0) * (1 - e); this.k = Math.exp(Math.log(f.a[2]) + (Math.log(f.b[2]) - Math.log(f.a[2])) * e);
       if (u < 1) this.ask(); else { this.fly = null; this.ask(); }
     } else if (this.v && !this.ptr.size) { // nach dem Loslassen ausrollen
       const dt = Math.min(40, t - (this.lt || t)), f = Math.exp(-dt / 260); this.turn(this.v[0] * dt, this.v[1] * dt); this.v = [this.v[0] * f, this.v[1] * f];
@@ -97,18 +100,18 @@ class Globe {
       const dt = Math.min(60, t - (this.lt || t)); this.pace = Math.min(1, (this.pace || 0) + dt / 1500); this.lon -= dt * .006 * this.pace; this.ask(); }
     this.lt = t;
   }
-  go(lon, lat, k, ms = 900) {
-    k = Math.min(60, Math.max(.9, k)); if (this.lens) this.rest = [lon, lat, k];
-    if (this.calm) { this.lon = lon; this.lat = lat; this.k = k; return this.ask(); }
+  go(lon, lat, k, ms = 900, stay = false) {
+    k = Math.min(60, Math.max(.9, k)); if (!stay) this.rest = [lon, lat, k];
+    if (this.calm) { this.lon = lon; this.lat = lat; this.k = k; if (!stay) this.roll = 0; return this.ask(); }
     const d = ((lon - this.lon) % 360 + 540) % 360 - 180;
-    this.fly = { a: [this.lon, this.lat, this.k], b: [lon, lat, k], d, ms }; this.v = null; this.ask();
+    this.fly = { a: [this.lon, this.lat, this.k, this.roll], b: [lon, lat, k], d, ms }; this.v = null; this.ask();
   }
   goTo(id, max = 9) { const f = this.by.get(id); this.go(f.mid[0], f.mid[1], Math.min(max, Math.max(1, .42 / Math.sin(Math.min(1.5, Math.max(f.mainR, .012)))))); }
-  zoom(m) { this.go(this.lon, this.lat, (this.fly ? this.fly.b[2] : this.k) * m); }
+  zoom(m) { const f = this.fly; this.go(f ? f.b[0] : this.lon, f ? f.b[1] : this.lat, (f ? f.b[2] : this.k) * m, 900, true); this.settle(); }
   proj() {
     const s = this.R * this.k, vis = Math.asin(Math.min(1, Math.hypot(this.w, this.h) / 2 / s));
     this.vis = vis;
-    return d3.geoOrthographic().rotate([-this.lon, -this.lat]).scale(s).translate([this.w / 2, this.h / 2]).precision(0)
+    return d3.geoOrthographic().rotate([-this.lon, -this.lat, this.roll]).scale(s).translate([this.w / 2, this.h / 2]).precision(0)
       .clipAngle(Math.min(90, vis * 57.3 + .5) - 1e-3);
   }
   draw() {
@@ -208,13 +211,13 @@ class Globe {
   bind() {
     const cv = this.cv, P = this.ptr = new Map(); let moved = 0, multi = false, last = [0, 0, 0];
     const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
-    const turn = this.turn = (dx, dy) => { const g = 57.3 / (this.R * this.k); this.lon -= dx * g / Math.max(.35, Math.cos(this.lat / 57.3)); this.lat = Math.max(-85, Math.min(85, this.lat + dy * g)); };
+    const turn = this.turn = (dx, dy) => { const w = this.roll / 57.29578, cw = Math.cos(w), sw = Math.sin(w); [dx, dy] = [dx * cw - dy * sw, dy * cw + dx * sw]; const g = 57.3 / (this.R * this.k); this.lon -= dx * g / Math.max(.35, Math.cos(this.lat / 57.3)); this.lat = Math.max(-85, Math.min(85, this.lat + dy * g)); };
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, at(e)); this.fly = this.v = null; clearTimeout(this.back); this.pace = 0; last = [e.timeStamp, 0, 0]; if (P.size === 1) { moved = 0; multi = false; } else multi = true; });
     cv.addEventListener('pointermove', e => {
       const a = P.get(e.pointerId); if (!a) return; const b = at(e), dx = b[0] - a[0], dy = b[1] - a[1];
       if (P.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7 || multi) turn(dx, dy);
         const dt = Math.max(1, e.timeStamp - last[0]); last = [e.timeStamp, last[1] * .6 + dx / dt * .4, last[2] * .6 + dy / dt * .4]; }
-      else { const o = [...P].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(a[0] - o[0], a[1] - o[1]), d1 = Math.hypot(b[0] - o[0], b[1] - o[1]); if (d0 > 5) this.k = Math.min(60, Math.max(.9, this.k * d1 / d0)); turn(dx / 2, dy / 2); }
+      else { const o = [...P].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(a[0] - o[0], a[1] - o[1]), d1 = Math.hypot(b[0] - o[0], b[1] - o[1]); if (d0 > 5) this.k = Math.min(60, Math.max(.9, this.k * d1 / d0)); if (d0 > 30) { let q = (Math.atan2(b[1] - o[1], b[0] - o[0]) - Math.atan2(a[1] - o[1], a[0] - o[0])) * 57.29578; q = (q + 540) % 360 - 180; this.roll = ((this.roll - q + 540) % 360) - 180; } turn(dx / 2, dy / 2); }
       P.set(e.pointerId, b); this.ask();
     });
     const up = e => {
