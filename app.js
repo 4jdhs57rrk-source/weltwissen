@@ -482,15 +482,15 @@ $('guess').addEventListener('blur', () => scrollTo(0, 0));
 function title() { const h = $('home').querySelector('h1'); h.innerHTML = [...'Weltwissen'].map(l => `<span>${l}</span>`).join(''); return h; }
 async function intro() {
   const h = title(), L = $('load'), v = REG.find(x => x[0] === cfg().r); home();
-  if (CALM) { G.lon = v[2]; G.lat = v[3]; G.k = v[4]; G.ask(); L.hidden = true; return; }
+  if (CALM) { look(); L.hidden = true; return; }
   const wait = ms => new Promise(r => { const t = setTimeout(r, ms); skip.push(() => { clearTimeout(t); r(); }); }), skip = []; let fast = false;
   L.onclick = () => { fast = true; skip.splice(0).forEach(f => f()); };
   const ui = [$('coins'), $('info'), $('regions'), ...$('modes').children]; ui.forEach(e => e.style.opacity = 0); h.style.opacity = 0;
   // Der echte Globus übernimmt genau dort, wo die Ladekugel steht
   const st = $('homeStage'), a = st.getBoundingClientRect(), b = $('ball').getBoundingClientRect(), size = Math.min(a.width, a.height) * G.fit;
   const pos = (s, dy = 0) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2 + dy}px) scale(${s})`, from = pos(190 / size), mid = pos(204 / size);
-  G.spin = false; G.k = 1; G.lat = 8; G.lon = v[2] - 560; G.landA = 0; st.style.transform = from; st.style.zIndex = 7; st.style.position = 'relative';
-  G.fly = { a: [G.lon, 8, 1], b: [v[2], 22, 1], d: 560, ms: 2300 }; G.fly.ease = 'out'; G.ask();
+  G.spin = false; G.k = 1; G.lat = 8; G.lon = v[2] + 560; G.landA = 0; st.style.transform = from; st.style.zIndex = 7; st.style.position = 'relative';
+  G.fly = { a: [G.lon, 8, 1], b: [v[2], 22, 1], d: -560, ms: 2300 }; G.fly.ease = 'out'; G.ask();
   const t0 = performance.now(), land = t => { G.landA = Math.max(0, Math.min(1, (t - t0 - 120) / 650)); if (G.landA < 1) requestAnimationFrame(land); }; requestAnimationFrame(land);
   $('ball').style.visibility = 'hidden'; const ring = L.querySelector('svg');
   const grow = st.animate([{ transform: from }, { transform: mid }], { duration: 900, easing: SPRING, fill: 'both' });

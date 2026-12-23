@@ -1,7 +1,7 @@
 // Drehbarer Globus auf Canvas. Zeichnet Länder (zwei Detailstufen) und optional Bundesländer.
 class Globe {
   constructor(map, nature) {
-    this.hi = this.prep(map.hi); this.lo = this.prep(map.lo); this.states = this.prep(map.states);
+    this.map = map; this.hi = this.prep(map.hi); this.lo = this.prep(map.lo); this.states = this.prep(map.states);
     this.by = new Map([...this.hi, ...this.states].map(f => [f.id, f]));
     this.natal(nature);
     this.lon = 10; this.lat = 25; this.k = 1; this.spin = false; this.fit = .96; this.landA = 1; this.seen = new Map(); this.pings = []; this.v = null;
@@ -29,6 +29,13 @@ class Globe {
       f.mainR = far(polys[i]); f.r = Math.max(...polys.map(far));
       return f;
     });
+  }
+  // Landmassen ohne Ländergrenzen, für den Umriss-Modus
+  mass(k) {
+    return (this.masses ??= {})[k] ??= topojson.merge(this.map[k], this.map[k].objects.c.geometries).coordinates.map(c => {
+      const geometry = { type: 'Polygon', coordinates: c }, area = d3.geoArea(geometry), mid = d3.geoCentroid(geometry);
+      return { geometry, area, mid, r: c[0].reduce((m, p) => Math.max(m, d3.geoDistance(p, mid)), 0) };
+    }).filter(f => f.area > 0 && f.area < 7);
   }
   // Flüsse (Linien), Gebirge und Meere (Flächen)
   natal(n) {
@@ -63,7 +70,7 @@ class Globe {
     p.remove();
   }
   // lens: Karte bleibt rund, auch wenn sie vergrößert ist (Menü und Ergebnis)
-  mount(el, lens = false, fit = .96) { el.prepend(this.cv); this.lens = lens; this.fit = fit; this.size(); }
+  mount(el, lens = false, fit = .96) { clearTimeout(this.back); this.hold = false; el.prepend(this.cv); this.lens = lens; this.fit = fit; this.size(); }
   ping(id, color) { if (!this.calm) { this.pings.push({ id, color, t0: performance.now() }); this.ask(); } }
   size() {
     const w = this.cv.clientWidth, h = this.cv.clientHeight; if (!w || !h) return;
@@ -72,6 +79,11 @@ class Globe {
     this.cv.width = w * d; this.cv.height = h * d; this.cx.setTransform(d, 0, 0, d, 0, 0); this.draw();
   }
   show(scene) { this.scene = scene; if (!scene.keep) this.seen.clear(); this.ask(); }
+  // Menü, Shop und Ergebnis: zwei Sekunden nach dem Loslassen wieder gerade ausrichten, dann weiterdrehen
+  settle() {
+    clearTimeout(this.back); if (!this.lens || !this.rest) return; this.hold = true; this.pace = 0;
+    this.back = setTimeout(() => { if (this.ptr.size) return; this.hold = false; this.go(this.spin ? this.lon : this.rest[0], this.rest[1], this.rest[2], 1500); }, 2000);
+  }
   ask() { if (!this.raf) this.raf = requestAnimationFrame(t => { this.raf = 0; this.tick(t); this.draw(); }); }
   tick(t) {
     if (this.fly) {
@@ -81,11 +93,12 @@ class Globe {
     } else if (this.v && !this.ptr.size) { // nach dem Loslassen ausrollen
       const dt = Math.min(40, t - (this.lt || t)), f = Math.exp(-dt / 260); this.turn(this.v[0] * dt, this.v[1] * dt); this.v = [this.v[0] * f, this.v[1] * f];
       if (Math.hypot(...this.v) < .015) this.v = null; this.ask();
-    } else if (this.spin && !this.ptr.size && !this.calm && !document.hidden) { this.lon += Math.min(60, t - (this.lt || t)) * .006; this.ask(); }
+    } else if (this.spin && !this.hold && !this.ptr.size && !this.calm && !document.hidden) { // nach Osten wie die echte Erde, sanft anlaufend
+      const dt = Math.min(60, t - (this.lt || t)); this.pace = Math.min(1, (this.pace || 0) + dt / 1500); this.lon -= dt * .006 * this.pace; this.ask(); }
     this.lt = t;
   }
   go(lon, lat, k, ms = 900) {
-    k = Math.min(60, Math.max(.9, k));
+    k = Math.min(60, Math.max(.9, k)); if (this.lens) this.rest = [lon, lat, k];
     if (this.calm) { this.lon = lon; this.lat = lat; this.k = k; return this.ask(); }
     const d = ((lon - this.lon) % 360 + 540) % 360 - 180;
     this.fly = { a: [this.lon, this.lat, this.k], b: [lon, lat, k], d, ms }; this.v = null; this.ask();
@@ -113,7 +126,10 @@ class Globe {
     const age = (id, col) => { let s = this.seen.get(id); if (!s || s.col !== col) this.seen.set(id, s = { col, t0: now }); const u = this.calm ? 1 : Math.min(1, (now - s.t0) / 420); if (u < 1) busy = true; return ease(u); };
     // Umriss-Modus: noch nicht getippte Länder bleiben unsichtbar (blind) und erscheinen erst nach der Lösung (open)
     const veil = s.blind ? 0 : s.open && !this.calm ? ease(Math.min(1, (now - s.open) / 800)) : 1; if (s.open && veil < 1) busy = true;
-    if (veil < 1 && !s.states) { x.beginPath(); path(this.grid ??= d3.geoGraticule10()); x.lineWidth = 1; x.strokeStyle = `rgba(255,255,255,${.2 * (1 - veil)})`; x.stroke(); }
+    if (veil < 1 && !s.states) { // nur die Kontinente, keine Ländergrenzen
+      x.fillStyle = c.land; x.strokeStyle = c.edge; x.lineWidth = Math.min(1.1, .45 + this.k * .1);
+      for (const f of this.mass(set === this.hi ? 'hi' : 'lo')) { if (d3.geoDistance(f.mid, mid) > f.r + this.vis + .02) continue; x.beginPath(); path(f.geometry); x.fill(); x.stroke(); }
+    }
     const paint = (list, active, states) => {
       const hide = states || !s.states ? veil : 1;
       for (const f of list) {
@@ -193,7 +209,7 @@ class Globe {
     const cv = this.cv, P = this.ptr = new Map(); let moved = 0, multi = false, last = [0, 0, 0];
     const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
     const turn = this.turn = (dx, dy) => { const g = 57.3 / (this.R * this.k); this.lon -= dx * g / Math.max(.35, Math.cos(this.lat / 57.3)); this.lat = Math.max(-85, Math.min(85, this.lat + dy * g)); };
-    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, at(e)); this.fly = this.v = null; last = [e.timeStamp, 0, 0]; if (P.size === 1) { moved = 0; multi = false; } else multi = true; });
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, at(e)); this.fly = this.v = null; clearTimeout(this.back); this.pace = 0; last = [e.timeStamp, 0, 0]; if (P.size === 1) { moved = 0; multi = false; } else multi = true; });
     cv.addEventListener('pointermove', e => {
       const a = P.get(e.pointerId); if (!a) return; const b = at(e), dx = b[0] - a[0], dy = b[1] - a[1];
       if (P.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7 || multi) turn(dx, dy);
@@ -202,12 +218,12 @@ class Globe {
       P.set(e.pointerId, b); this.ask();
     });
     const up = e => {
-      if (!P.delete(e.pointerId)) return;
+      if (!P.delete(e.pointerId)) return; if (!P.size) this.settle();
       if (!P.size && !multi && moved > 7 && !this.calm && e.timeStamp - last[0] < 60) this.v = [last[1], last[2]]; this.lt = performance.now(); this.ask();
       if (e.type === 'pointerup' && !P.size && !multi && moved <= 7 && this.scene.tap) { const [a, b] = at(e); this.scene.nat ? this.scene.tap(this.hitNat(a, b)) : this.scene.tap(this.hit(a, b)); }
     };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-    cv.addEventListener('wheel', e => { e.preventDefault(); this.fly = null; this.k = Math.min(60, Math.max(.9, this.k * Math.exp(-e.deltaY * .0016))); this.ask(); }, { passive: false });
+    cv.addEventListener('wheel', e => { e.preventDefault(); this.fly = null; this.k = Math.min(60, Math.max(.9, this.k * Math.exp(-e.deltaY * .0016))); this.settle(); this.ask(); }, { passive: false });
   }
   // Kürzeste Entfernung zwischen zwei Gebieten in km (Nachbarn: 0)
   dist(a, b) {
