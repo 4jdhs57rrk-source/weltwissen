@@ -64,7 +64,7 @@ const guards = () => save.shop.b - save.shop.u;
 function dress(use = save.shop.use) {
   const d = document.documentElement.dataset; d.mode = cfg().th; d.style = use.s; d.globe = use.g;
   const bg = getComputedStyle(document.body).backgroundColor; for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = bg;
-  if (G) { G.colors(); G.draw(); }
+  if (G) { G.colors(); G.size(); }
 }
 // Weich überblenden, wo der Browser es kann
 const fade = f => { if (CALM || !document.startViewTransition) return f(); const v = document.startViewTransition(f); v.ready.catch(() => {}); v.finished.catch(() => {}); };
@@ -134,25 +134,14 @@ const SHAPE = {
   sterne: '<path d="M12 2.500l2.900 6 6.600.9-4.800 4.600 1.200 6.600-5.900-3.200-5.900 3.200 1.200-6.600L2.500 9.400l6.600-.9z"/>', herzen: '<path d="M12 21C5 16 2.500 12.500 2.500 8.500a5 5 0 0 1 9.500-2 5 5 0 0 1 9.500 2C21.500 12.500 19 16 12 21z"/>',
   schnee: '<path d="M12 2v20M3.300 7l17.400 10M20.700 7L3.300 17M12 6L9.500 3.500M12 6l2.500-2.500M12 18l-2.500 2.500M12 18l2.500 2.500" style="fill:none;stroke:#5bb4e0;stroke-width:2.200;stroke-linecap:round"/>',
   flaggen: '<path d="M5 22V3" style="stroke:var(--ink);stroke-width:2;stroke-linecap:round"/><path d="M6 4c5-3 8 3 14 0v10c-6 3-9-3-14 0z"/>',
-  feuerwerk: '<path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.500 3.500M15.500 15.500L19 19M19 5l-3.500 3.500M8.500 15.500L5 19" style="stroke:var(--sun);stroke-width:2.600;stroke-linecap:round"/>' };
-function bit(kind, s, col, x, y) {
-  let b;
-  if (kind === 'flaggen') { b = new Image(); b.alt = ''; b.src = flagUrl(P[Math.random() * P.length | 0].id); s *= 2.2; }
-  else if (/sterne|herzen|schnee/.test(kind)) { b = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); b.setAttribute('viewBox', '0 0 24 24'); b.innerHTML = SHAPE[kind]; s *= 1.8; b.style.fill = col; }
-  else { b = document.createElement('i'); b.style.background = col; }
-  b.classList.add('bit'); b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.width = s + 'px'; b.style.height = (kind === 'flaggen' ? s * .68 : s) + 'px'; document.body.append(b); return b;
-}
+  feuerwerk: '<path d="M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.500 3.500M15.500 15.500L19 19M19 5l-3.500 3.500M8.500 15.500L5 19" style="stroke:var(--sun);stroke-width:2.600;stroke-linecap:round"/>',
+  blasen: '<g style="fill:#5bb4e033;stroke:#5bb4e0;stroke-width:1.800"><circle cx="9" cy="14" r="6.500"/><circle cx="18" cy="6" r="3.700"/><circle cx="19" cy="17" r="2"/></g>', laub: '<path d="M4 20C3 10 9 3 20 4c1 11-6 17-16 16z" style="fill:#e0702c"/><path d="M3 21L15 9" style="stroke:var(--soft);stroke-width:1.600;stroke-linecap:round"/>',
+  muenzen: '<circle cx="12" cy="12" r="10" style="fill:#e9a400"/><circle cx="12" cy="12" r="8" style="fill:#ffd75e"/><circle cx="12" cy="12" r="4.500" style="fill:none;stroke:#e9a400;stroke-width:1.600"/>',
+  ballons: '<path d="M12 1.500c4.500 0 7 3 7 7 0 4.300-3.700 8.500-7 8.500s-7-4.200-7-8.500c0-4 2.500-7 7-7zM10.300 19.500h3.400L12 16.500z" style="fill:#ff4f7e"/><path d="M12 19.500q2 2 0 4" style="fill:none;stroke:var(--mute);stroke-width:1.300"/>',
+  kometen: '<path d="M2 2l15 11.500a4 4 0 1 1-4 4z" style="fill:#2ea8f5"/>', supernova: '<path d="M12 0l2.200 8.200L21 4l-4.200 6.800L24 12l-7.200 1.800L21 20l-6.800-4.200L12 24l-2.200-8.200L3 20l4.200-6.200L0 12l7.200-1.200L3 4l6.800 4.200z" style="fill:#8b6cff"/><circle cx="12" cy="12" r="3.500" style="fill:#ffd75e"/>' };
 function confetti(kind = save.shop.use.k) {
-  if (CALM) return; const w = innerWidth, h = innerHeight, col = kind === 'herzen' ? ['#ff5c8a', '#ff9dbb', '#e8375f', '#ffc2d4'] : kind === 'sterne' ? ['#ffc933', '#ffdf7a', '#f5a800', '#ffc933'] : ['var(--sun)', 'var(--sea)', 'var(--ok)', 'var(--mark)'];
-  const R = Math.random;
-  if (kind === 'schnee') { for (let i = 0; i < 44; i++) { const b = bit(kind, 6 + R() * 9, '', R() * w, -40), x = (R() - .5) * 120;
-    b.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${x}px,${h * .6}px) rotate(${x * 2}deg)`, opacity: 1, offset: .75 }, { transform: `translate(${x * .6}px,${h * .8}px) rotate(${x * 3}deg)`, opacity: 0 }], { duration: 2400 + R() * 1800, delay: R() * 900, easing: 'linear', fill: 'backwards' }).onfinish = () => b.remove(); } return; }
-  if (kind === 'feuerwerk') { for (let k = 0; k < 6; k++) { const x = w * (.15 + R() * .7), y = h * (.1 + R() * .32), c = ['#ffc933', '#ff6f91', '#4fd1b8', '#ab93fb', '#5bb4e0', '#ff8a4c'][k];
-    for (let i = 0; i < 18; i++) { const b = bit(kind, 6, c, x, y), a = i / 18 * 6.283, r = 60 + R() * 45, X = Math.cos(a) * r, Y = Math.sin(a) * r;
-      b.animate([{ transform: 'scale(0)', opacity: 1 }, { transform: `translate(${X}px,${Y}px) scale(1.2)`, opacity: 1, offset: .5 }, { transform: `translate(${X * 1.1}px,${Y * 1.1 + 40}px) scale(.2)`, opacity: 0 }], { duration: 1100, delay: k * 260, easing: 'cubic-bezier(.1,.8,.4,1)', fill: 'backwards' }).onfinish = () => b.remove(); } } return; }
-  for (let i = 0; i < 46; i++) { const b = bit(kind, 7 + R() * 9, col[i % 4], w / 2, h * .24);
-    const x = (Math.random() - .5) * Math.min(w, 700) * 1.1, y = -60 - Math.random() * 190;
-    b.animate([{ transform: 'translate(0,0) scale(0)' }, { transform: `translate(${x * .7}px,${y}px) scale(1) rotate(${kind === 'punkte' ? 0 : x}deg)`, offset: .28, easing: 'cubic-bezier(.4,0,.9,.6)' }, { transform: `translate(${x}px,${innerHeight * .85}px) scale(.8) rotate(${kind === 'punkte' ? 0 : x * 3}deg)` }], { duration: 1700 + Math.random() * 900, easing: 'cubic-bezier(.1,.8,.4,1)' }).onfinish = () => b.remove(); }
+  if (CALM) return; const bg = G.c.bg.match(/[\d.]+/g).map(Number);
+  FX.run(kind, { dark: bg[0] + bg[1] + bg[2] < 380, cols: [G.c.sun, G.c.sea, G.c.ok, getComputedStyle($('buy')).getPropertyValue('--sun')].map(c => c.startsWith('light-dark') ? G.c.ink : c), flags: kind === 'flaggen' ? shuffle(P).slice(0, 24).map(p => flagUrl(p.id)) : [] });
 }
 // Wechselt den Bildschirm: alter blendet weg, neuer baut sich auf
 let shown = 'home';
@@ -425,22 +414,22 @@ function result() {
 
 // ---- Shop: antippen probiert aus, erst der Knopf kauft ----
 const SHOP = {
-  s: [['klassisch', 'Klassisch', 0], ['minze', 'Minze', 40], ['beere', 'Beere', 60], ['lavendel', 'Lavendel', 80], ['papier', 'Papier', 120], ['edel', 'Edel', 150]],
-  g: [['klassisch', 'Klassisch', 0], ['nacht', 'Nacht', 50], ['vintage', 'Vintage', 70], ['satellit', 'Satellit', 90], ['bonbon', 'Bonbon', 90], ['mars', 'Mars', 130]],
-  k: [['punkte', 'Punkte', 0], ['sterne', 'Sterne', 30], ['herzen', 'Herzen', 40], ['schnee', 'Schnee', 50], ['flaggen', 'Flaggen', 70], ['feuerwerk', 'Feuerwerk', 100]] };
+  s: [['klassisch', 'Klassisch', 0], ['minze', 'Minze', 40], ['beere', 'Beere', 60], ['lavendel', 'Lavendel', 80], ['papier', 'Papier', 120], ['edel', 'Edel', 150], ['himmel', 'Himmel', 200], ['koralle', 'Koralle', 250], ['wald', 'Wald', 350], ['neon', 'Neon', 500], ['galaxie', 'Galaxie', 700], ['aurora', 'Aurora', 1000]],
+  g: [['klassisch', 'Klassisch', 0], ['nacht', 'Nacht', 50], ['vintage', 'Vintage', 70], ['satellit', 'Satellit', 90], ['bonbon', 'Bonbon', 90], ['mars', 'Mars', 130], ['mond', 'Mond', 200], ['venus', 'Venus', 300], ['neptun', 'Neptun', 400], ['pluto', 'Pluto', 600], ['saturn', 'Saturn', 800], ['alien', 'Alien', 1000]],
+  k: [['punkte', 'Punkte', 0], ['sterne', 'Sterne', 30], ['herzen', 'Herzen', 40], ['schnee', 'Schnee', 50], ['flaggen', 'Flaggen', 70], ['feuerwerk', 'Feuerwerk', 100], ['blasen', 'Blasen', 150], ['laub', 'Laub', 200], ['muenzen', 'Münzregen', 300], ['ballons', 'Ballons', 450], ['kometen', 'Kometen', 650], ['supernova', 'Supernova', 1000]] };
 const GUARD = 40, MAXG = 2, LANDS = '<path d="M8 11c4-5 10-5 13-2s-1 6-4 7-2 7-6 6-6-7-3-11zM27 20c4-2 9 0 9 4s-4 9-7 8-5-10-2-12zM26 7c3 0 7 2 6 4s-6 1-7-1 0-3 1-3z"/>';
 const PIC = { s: id => `<i class="sw st" data-style="${id}"></i>`, g: id => `<svg class="sw gl" data-globe="${id}" viewBox="0 0 44 44">${LANDS}</svg>`, k: id => `<svg class="sw ko" viewBox="0 0 24 24">${SHAPE[id]}</svg>` };
 let sel = null; // gerade ausprobiert: [Kategorie, id]
 const owned = (t, id) => SHOP[t].find(x => x[0] === id)[2] === 0 || save.shop.own.includes(t + ':' + id);
 const look2 = () => ({ ...save.shop.use, ...(sel ? { [sel[0]]: sel[1] } : {}) });
 const lack = n => `Dir ${n === 1 ? 'fehlt noch 1 Coin' : `fehlen noch ${n} Coins`}`;
-$('coins').onclick = () => { sel = null; screen('shop', () => { G.mount($('shopStage'), true); globeShow(); G.spin = true; G.go(14, 26, 1); shop(); pop($('shopStage'), { easing: GLIDE }); rise([$('shop').querySelector('header'), $('tabs'), ...$('goods').children, $('buy')], 40); }); };
+$('coins').onclick = () => { sel = null; $('goods').dataset.t = ''; screen('shop', () => { G.mount($('shopStage'), true); globeShow(); G.spin = true; G.go(14, 26, 1); shop(); pop($('shopStage'), { easing: GLIDE }); rise([$('shop').querySelector('header'), $('tabs'), ...$('goods').children, $('buy')], 40); }); };
 $('shopBack').onclick = () => { sel = null; dress(); goHome(); };
 const globeShow = () => G.show({ keep: true, plain: true, fill: new Map(inReg('eu').map(p => [p.id, G.c.sun])) });
 function shop() {
   choose('tabs', [['s', 'Stil'], ['g', 'Globus'], ['k', 'Konfetti'], ['x', 'Serie']], 'tab', () => { const had = sel; sel = null; if (had) fade(() => { dress(); globeShow(); shop(); }); else shop(); rise($('goods').children, 35, 14); });
   const t = cfg().tab, use = save.shop.use, box = $('goods'), buy = $('buy'); $('shopPurse').lastElementChild.textContent = coins();
-  const cost = (n, word) => { const miss = n - coins(); buy.className = 'big' + (miss > 0 ? ' off' : ''); buy.innerHTML = miss > 0 ? lack(miss) : `${word}<i class="coin"></i>${n}`; };
+  const cost = (n, word) => { const miss = n - coins(); buy.className = 'big' + (miss > 0 ? ' off' : ''); buy.innerHTML = miss > 0 ? lack(miss) : `${word}<i class="coin"></i>${n.toLocaleString('de')}`; };
   if (t === 'x') {
     const n = guards();
     box.innerHTML = `<div id="guard"><svg viewBox="0 0 24 24"><path d="M12 2.500l8 3v6c0 5-3.400 8.400-8 10-4.600-1.600-8-5-8-10v-6z"/><path d="M8.500 12l2.500 2.500 4.500-5" style="fill:none"/></svg><b>Serien-Schutz</b><p>Verpasst du ein Tagesrätsel, bleibt deine Serie trotzdem erhalten. Ein Schutz gilt für einen Tag und wird von selbst benutzt.</p><p>Du hast ${n} von ${MAXG}.</p></div>`;
@@ -448,8 +437,9 @@ function shop() {
   }
   const cur = sel ? sel[1] : use[t];
   if (box.dataset.t !== t || !box.querySelector('button')) { box.dataset.t = t; box.innerHTML = SHOP[t].map(([id, n]) => `<button data-id="${id}">${PIC[t](id)}${n}<small></small></button>`).join('');
-    for (const b of box.children) b.onclick = () => pick(t, b.dataset.id); }
-  SHOP[t].forEach(([id, , n], i) => { const b = box.children[i]; b.setAttribute('aria-pressed', id === cur); b.lastElementChild.innerHTML = use[t] === id ? 'Aktiv' : owned(t, id) ? 'Gehört dir' : `<i class="coin"></i>${n}`; });
+    for (const b of box.children) b.onclick = () => pick(t, b.dataset.id);
+    const on = box.querySelector(`[data-id="${cur}"]`); box.scrollTop = Math.max(0, on.offsetTop - box.offsetTop - 20); }
+  SHOP[t].forEach(([id, , n], i) => { const b = box.children[i]; b.setAttribute('aria-pressed', id === cur); b.lastElementChild.innerHTML = use[t] === id ? 'Aktiv' : owned(t, id) ? 'Gehört dir' : `<i class="coin"></i>${n.toLocaleString('de')}`; });
   if (sel) cost(SHOP[t].find(x => x[0] === cur)[2], 'Kaufen'); else { buy.className = 'big off'; buy.textContent = 'Aktiv'; }
 }
 function pick(t, id) {
@@ -487,7 +477,7 @@ async function intro() {
   L.onclick = () => { fast = true; skip.splice(0).forEach(f => f()); };
   const ui = [$('coins'), $('info'), $('regions'), ...$('modes').children]; ui.forEach(e => e.style.opacity = 0); h.style.opacity = 0;
   // Der echte Globus übernimmt genau dort, wo die Ladekugel steht
-  const st = $('homeStage'), a = st.getBoundingClientRect(), b = $('ball').getBoundingClientRect(), size = Math.min(a.width, a.height) * G.fit;
+  const st = $('homeStage'), a = st.getBoundingClientRect(), b = $('ball').getBoundingClientRect(), size = G.R * 2;
   const pos = (s, dy = 0) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2 + dy}px) scale(${s})`, from = pos(190 / size), mid = pos(204 / size);
   G.spin = false; G.k = 1; G.lat = 8; G.lon = v[2] + 560; G.landA = 0; st.style.transform = from; st.style.zIndex = 7; st.style.position = 'relative';
   G.fly = { a: [G.lon, 8, 1], b: [v[2], 22, 1], d: -560, ms: 2300 }; G.fly.ease = 'out'; G.ask();
@@ -516,7 +506,7 @@ async function intro() {
 (async () => {
   const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f + ' ' + r.status); return r.json(); };
   const [map, places, flags, nature] = await Promise.all(['map', 'places', 'flags', 'nature'].map(f => get(f + '.json')));
-  P = places; N = nature.items; BY = new Map([...P, ...N].map(p => [p.id, p])); FLAG = flags; G = new Globe(map, nature); dress();
+  P = places; N = nature.items; BY = new Map([...P, ...N].map(p => [p.id, p])); FLAG = flags; G = new Globe(map, nature); dress(); FX.onRun = on => { G.slow = on; if (!on) { G.pace = 0; G.ask(); } };
   // Laufende Runde überlebt ein Neuladen nach einem Update
   const hot = window.claude?.hot;
   hot?.snapshot?.(() => run && shown === 'play' && !run.day ? { c: run.c, ms: run.ms, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});

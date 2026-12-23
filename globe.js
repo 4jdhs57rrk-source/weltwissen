@@ -1,3 +1,16 @@
+// Besondere Oberflächen: Krater, Wolkenbänder, Plutos Herz, Ringe, Monde und Lufthülle
+const PLANET = (() => {
+  let a = 7; const rnd = () => (a = a * 16807 % 2147483647) / 2147483647;
+  const spots = (n, min, max) => Array.from({ length: n }, () => ({ at: [rnd() * 360 - 180, Math.asin(rnd() * 2 - 1) * 57.3], r: min + (max - min) * rnd() ** 2.5 })).map(s => ({ ...s, shape: d3.geoCircle().center(s.at).radius(s.r).precision(15)() }));
+  const bands = list => list.map(([lat, w, col]) => { const edge = (h, d) => Array.from({ length: 73 }, (_, i) => { const l = d * (i % 72 * 5 - 180); return [l, h + Math.sin(l / 57.29578 * 3 + lat) * 1.6]; }); return { col, shape: { type: 'Polygon', coordinates: [edge(lat + w / 2, 1), edge(lat - w / 2, -1)] } }; });
+  const heart = (lon, lat, s) => ({ type: 'Polygon', coordinates: [Array.from({ length: 41 }, (_, i) => { const t = i / 40 * 6.283185; return [lon + s * 16 * Math.sin(t) ** 3, lat + s * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]; })] });
+  return {
+    mond: { craters: spots(64, 1.5, 11), air: '#aeb6c4', fit: .93 }, venus: { bands: bands([[-55, 9, '#ffd99a40'], [-28, 13, '#8a3f0f38'], [-5, 10, '#ffd99a45'], [20, 12, '#8a3f0f30'], [45, 10, '#ffd99a40'], [68, 8, '#8a3f0f38']]), air: '#ffb458', fit: .9 },
+    neptun: { bands: bands([[-60, 10, '#0d2f9a50'], [-32, 7, '#8fc3ff40'], [-8, 12, '#0d2f9a40'], [24, 6, '#8fc3ff45'], [50, 10, '#0d2f9a50']]), storm: d3.geoCircle().center([-28, -22]).radius(9)(), air: '#5f9bff', fit: .9 },
+    pluto: { craters: spots(40, 1.5, 7), hearts: [heart(-14, -24, .85), heart(-140, 2, 1.7), heart(75, -28, .9)], air: '#8fbcff', fit: .9 },
+    saturn: { bands: bands([[-62, 9, '#8a5a2440'], [-38, 8, '#ffe6b455'], [-14, 10, '#8a5a2433'], [10, 7, '#ffe6b455'], [32, 9, '#8a5a2433'], [58, 10, '#ffe6b450']]), ring: true, fit: .72 },
+    alien: { craters: spots(70, .6, 2.6), glow: ['#3dffb4', '#ff5cf0', '#53d8ff'], air: '#9a5cff', air2: '#3dffb4', moons: [[1.17, .055, 1, '#ff8ad8', .35], [1.24, .032, -1.7, '#7dffd0', -.5]], fit: .8 } };
+})();
 // Drehbarer Globus auf Canvas. Zeichnet Länder (zwei Detailstufen) und optional Bundesländer.
 class Globe {
   constructor(map, nature) {
@@ -67,15 +80,16 @@ class Globe {
     const p = document.createElement('i'); document.body.append(p); this.c = {};
     const as = { sun: 'mark', ok: 'gok', no: 'gno' }; // eigene Signalfarben je Globus
     for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg', 'river', 'rock']) { p.style.color = `var(--${as[n] || n})`; this.c[n] = getComputedStyle(p).color; }
-    p.remove();
+    p.remove(); this.ex = PLANET[document.documentElement.dataset.globe] || {};
   }
+  show3() { return this.lens && this.fit > .9; } // Ringe und Monde nur im Menü und Shop, nicht um den Ergebnisring
   // lens: Karte bleibt rund, auch wenn sie vergrößert ist (Menü und Ergebnis)
   mount(el, lens = false, fit = .96) { clearTimeout(this.back); this.hold = false; el.prepend(this.cv); this.lens = lens; this.fit = fit; this.size(); }
   ping(id, color) { if (!this.calm) { this.pings.push({ id, color, t0: performance.now() }); this.ask(); } }
   size() {
     const w = this.cv.clientWidth, h = this.cv.clientHeight; if (!w || !h) return;
     const d = Math.min(devicePixelRatio || 1, 2.5);
-    this.w = w; this.h = h; this.R = Math.min(w, h) / 2 * this.fit;
+    this.w = w; this.h = h; this.R = Math.min(w, h) / 2 * this.fit * (this.show3() && this.ex.fit || 1);
     this.cv.width = w * d; this.cv.height = h * d; this.cx.setTransform(d, 0, 0, d, 0, 0); this.draw();
   }
   show(scene) { this.scene = scene; if (!scene.keep) this.seen.clear(); this.ask(); }
@@ -96,7 +110,8 @@ class Globe {
     } else if (this.v && !this.ptr.size) { // nach dem Loslassen ausrollen
       const dt = Math.min(40, t - (this.lt || t)), f = Math.exp(-dt / 260); this.turn(this.v[0] * dt, this.v[1] * dt); this.v = [this.v[0] * f, this.v[1] * f];
       if (Math.hypot(...this.v) < .015) this.v = null; this.ask();
-    } else if (this.spin && !this.hold && !this.ptr.size && !this.calm && !document.hidden) { // nach Osten wie die echte Erde, sanft anlaufend
+    } else if (this.spin && !this.hold && !this.slow && // während Konfetti fliegt, ruht die Drehung
+      !this.ptr.size && !this.calm && !document.hidden) { // nach Osten wie die echte Erde, sanft anlaufend
       const dt = Math.min(60, t - (this.lt || t)); this.pace = Math.min(1, (this.pace || 0) + dt / 1500); this.lon -= dt * .006 * this.pace; this.ask(); }
     this.lt = t;
   }
@@ -119,9 +134,9 @@ class Globe {
     const { cx: x, c, scene: s } = this, p = this.proj(), path = d3.geoPath(p, x), mid = [this.lon, this.lat], S = this.R * this.k;
     x.clearRect(0, 0, this.w, this.h);
     const X = this.w / 2, Y = this.h / 2, now = performance.now(), ease = u => 1 - (1 - u) ** 3; let busy = false;
-    x.save();
+    this.around(X, Y, S, false); x.save();
     if (this.lens) { x.beginPath(); x.arc(X, Y, this.R, 0, 7); x.clip(); }
-    x.beginPath(); x.arc(X, Y, S, 0, 7); x.fillStyle = c.sea; x.fill(); x.globalAlpha = this.landA;
+    x.beginPath(); x.arc(X, Y, S, 0, 7); x.fillStyle = c.sea; x.fill(); this.surface(X, Y, S, path); x.globalAlpha = this.landA;
     const moving = this.fly || this.v || this.ptr.size || this.spin;
     const set = this.k > (moving ? 3 : 1.9) ? this.hi : this.lo;
     x.lineJoin = 'round';
@@ -184,7 +199,7 @@ class Globe {
       for (const lag of [0, 260]) { const u = (now - o.t0 - lag) / 1000; if (u <= 0 || u >= 1) continue; x.beginPath(); x.arc(q[0], q[1], 10 + 70 * ease(u), 0, 7); x.globalAlpha = 1 - u; x.lineWidth = 5 * (1 - u) + 1; x.strokeStyle = o.color; x.stroke(); }
       x.globalAlpha = 1;
     }
-    x.restore();
+    x.restore(); this.around(X, Y, S, true);
     for (const id of this.seen.keys()) if (!s.fill?.has(id)) this.seen.delete(id);
     if (busy) this.ask();
     for (const [id, text] of s.label || []) {
@@ -193,6 +208,34 @@ class Globe {
       const lx = Math.max(w / 2 + 6, Math.min(this.w - w / 2 - 6, q[0])), ly = Math.max(20, q[1] - 26);
       x.beginPath(); x.roundRect(lx - w / 2, ly - 16, w, 32, 16); x.fillStyle = c.ink; x.fill();
       x.fillStyle = c.bg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, lx, ly + 1);
+    }
+  }
+  // Oberfläche des Planeten unter dem Land
+  surface(X, Y, S, path) {
+    const e = this.ex, x = this.cx; if (!e.fit) return;
+    for (const b of e.bands || []) { x.beginPath(); path(b.shape); x.fillStyle = b.col; x.fill(); }
+    if (e.storm) { x.beginPath(); path(e.storm); x.fillStyle = '#0b2a8c80'; x.fill(); }
+    e.craters?.forEach((s, i) => {
+      if (d3.geoDistance(s.at, [this.lon, this.lat]) > this.vis + .2) return; x.beginPath(); path(s.shape);
+      if (e.glow) { x.globalAlpha = .75; x.fillStyle = e.glow[i % 3]; x.fill(); x.globalAlpha = 1; } else { x.fillStyle = '#0000001f'; x.fill(); x.lineWidth = Math.max(.8, S * .004); x.strokeStyle = '#ffffff30'; x.stroke(); }
+    });
+    for (const h of e.hearts || []) { x.beginPath(); path(h); x.fillStyle = '#ecd2b8'; x.fill(); }
+  }
+  // Lufthülle, Ringe und Monde: erst die hintere Hälfte, nach der Kugel die vordere
+  around(X, Y, S, front) {
+    const e = this.ex, x = this.cx, B = this.lens ? this.R : S; if (!e.fit) return;
+    if (!front && e.air && B < Math.hypot(this.w, this.h)) {
+      const w = B * (this.show3() && e.moons ? 1.16 : 1.075), g = x.createRadialGradient(X, Y, B * .97, X, Y, w); g.addColorStop(0, (e.air2 || e.air) + 'aa'); g.addColorStop(.4, e.air + '55'); g.addColorStop(1, e.air + '00');
+      x.beginPath(); x.arc(X, Y, w, 0, 7); x.fillStyle = g; x.fill();
+    }
+    if (!this.show3()) return; const now = performance.now(), from = front ? 0 : Math.PI;
+    if (e.ring) { x.save(); x.translate(X, Y); x.rotate(-.3); for (const [r, w, col] of [[1.17, .05, '#b58a55b0'], [1.25, .085, '#d9b47ce0'], [1.325, .035, '#a87a45c0']]) { x.beginPath(); x.ellipse(0, 0, r * B, r * B * .26, 0, from, from + Math.PI); x.lineWidth = w * B; x.strokeStyle = col; x.stroke(); } x.restore(); }
+    if (e.moons) {
+      if (!front) { this.orb = (this.orb || 0) + Math.min(60, now - (this.orbT || now)) / 4200; this.orbT = now; }
+      for (const [r, s, v, col, tilt] of e.moons) {
+        const a = this.orb * v, z = Math.sin(a); if (z > 0 !== front) continue; const u = Math.cos(a) * r * B, h = z * r * B * .24, q = [X + u * Math.cos(tilt) - h * Math.sin(tilt), Y + u * Math.sin(tilt) + h * Math.cos(tilt)];
+        x.beginPath(); x.arc(q[0], q[1], s * B * (1 + z * .15), 0, 7); const g = x.createRadialGradient(q[0] - s * B * .4, q[1] - s * B * .4, 0, q[0], q[1], s * B * 1.2); g.addColorStop(0, '#fff'); g.addColorStop(.5, col); g.addColorStop(1, '#3a1a60'); x.fillStyle = g; x.fill();
+      }
     }
   }
   spot(f, p) { return d3.geoDistance(f.mid, [this.lon, this.lat]) < Math.min(1.55, this.vis + .02) ? p(f.mid) : null; }
