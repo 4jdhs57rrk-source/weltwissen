@@ -113,6 +113,8 @@ canvas:active{cursor:grabbing}
 #about b{display:block;font-weight:800;color:var(--ink)}
 #about p{color:var(--mute);font-size:15px}
 #about .seg{margin-top:6px}
+#about .two{display:flex;gap:8px;margin-top:8px}
+#about .two .plain{min-height:46px;padding:8px 12px;font-size:16px}
 
 /* Shop */
 #shop header{display:flex;align-items:center;gap:14px;padding:14px 20px 6px 16px}

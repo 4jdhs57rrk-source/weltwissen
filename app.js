@@ -24,24 +24,70 @@ const KEY = 'weltwissen1';
 // shop = Gekauftes (own), Ausgewähltes (use) und Serien-Schutz (b gekauft / u verbraucht)
 let save = { cfg: { r: 'w', m: 'f', d: 0, n: 10, k: 'a', th: 'auto', snd: 1, tab: 's' }, know: {}, box: {}, coins: { e: 0, s: 0 }, day: { id: 0, res: [], last: 0, streak: 0 }, shop: { own: [], use: { s: 'klassisch', g: 'klassisch', k: 'punkte', t: 0 }, b: 0, u: 0 } };
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.know) save = { cfg: { ...save.cfg, ...s.cfg }, know: s.know, box: s.box || {}, coins: { ...save.coins, ...s.coins }, day: { ...save.day, ...s.day }, shop: { ...save.shop, ...s.shop } }; } catch {}
-let cloud = null, timer = 0;
+let fresh = true; try { fresh = !localStorage.getItem(KEY); } catch {}
+let cloud = null, timer = 0, busy = false, dirty = false, where = 'local', stale = false; // where: local, wait, cloud, fail
+const pack = () => JSON.parse(JSON.stringify({ know: save.know, box: save.box, coins: save.coins, day: save.day, shop: save.shop, cfg: save.cfg }));
 function store() {
   try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {}
-  if (cloud) { clearTimeout(timer); timer = setTimeout(() => cloud.set({ know: save.know, box: save.box, coins: save.coins, day: save.day, shop: save.shop }).catch(() => {}), 1200); }
+  dirty = true; if (cloud && !timer) timer = setTimeout(push, 500);
 }
-async function link() {
-  const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]); if (!db || !user) return;
-  const id = await user.id(); if (!id) return;
-  const doc = db.doc(`data/users/${id}/progress`), snap = await doc.get();
-  if (snap.metadata?.fromCache) return;
-  const all = snap.exists ? JSON.parse(JSON.stringify(snap.data())) : {}, old = all.know || {};
-  for (const k in old) if (Math.abs(old[k]) > Math.abs(save.know[k] || 0)) { save.know[k] = old[k]; if (all.box?.[k] !== undefined) save.box[k] = all.box[k]; }
-  if (all.coins) save.coins = { e: Math.max(save.coins.e, all.coins.e), s: Math.max(save.coins.s, all.coins.s) };
-  const a = all.day, b = save.day; if (a && (a.last > b.last || a.last === b.last && (a.id > b.id || a.id === b.id && a.res.length > b.res.length))) save.day = a;
-  const z = all.shop, m = save.shop;
-  if (z) { save.shop = { own: [...new Set([...m.own, ...z.own])], use: z.use.t > m.use.t ? z.use : m.use, b: Math.max(m.b, z.b), u: Math.max(m.u, z.u) }; if (shown !== 'shop') dress(); }
-  cloud = doc; store(); if (shown === 'home' && G && $('load').hidden) home();
+// Immer nur ein Schreibvorgang; schlägt er fehl, wird er wiederholt
+async function push() {
+  clearTimeout(timer); timer = 0; if (!cloud || busy || !dirty) return;
+  busy = true; dirty = false;
+  try { await cloud.set(pack()); where = 'cloud'; } catch (e) { console.warn('Speichern im Konto fehlgeschlagen', e?.code); dirty = true; where = 'fail'; }
+  busy = false; status(); if (dirty && !timer) timer = setTimeout(push, where === 'fail' ? 5000 : 500);
 }
+for (const [t, n] of [[document, 'visibilitychange'], [window, 'pagehide']]) t.addEventListener(n, () => { if (n === 'pagehide' || document.hidden) push(); });
+// Fremde Daten (Konto oder Datei) erst prüfen, dann den besseren Stand übernehmen
+function merge(o) {
+  if (!o || typeof o !== 'object' || !o.know || typeof o.know !== 'object') return false;
+  const num = v => Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+  for (const k in o.know) if (/^[a-z]:[\w-]+$/.test(k) && Number.isFinite(o.know[k]) && Math.abs(o.know[k]) > Math.abs(save.know[k] || 0)) { save.know[k] = o.know[k]; if (o.box?.[k] !== undefined) save.box[k] = Math.min(6, num(o.box[k])); else delete save.box[k]; }
+  if (o.coins) save.coins = { e: Math.max(save.coins.e, num(o.coins.e)), s: Math.max(save.coins.s, num(o.coins.s)) };
+  const a = o.day, b = save.day;
+  if (a && Array.isArray(a.res) && (num(a.last) > b.last || num(a.last) === b.last && (num(a.id) > b.id || num(a.id) === b.id && a.res.length > b.res.length))) save.day = { id: num(a.id), last: num(a.last), streak: num(a.streak), won: num(a.won), res: a.res.slice(0, 5).map(r => [!!r?.[0], num(r?.[1])]) };
+  const z = o.shop, m = save.shop;
+  if (z && Array.isArray(z.own)) {
+    const real = (t, id) => SHOP[t].some(x => x[0] === id), own = [...new Set([...m.own, ...z.own.filter(k => typeof k === 'string' && SHOP[k[0]] && k[1] === ':' && real(k[0], k.slice(2)))])], u = z.use;
+    save.shop = { own, use: u && num(u.t) > m.use.t && ['s', 'g', 'k'].every(t => real(t, u[t])) ? { s: u.s, g: u.g, k: u.k, t: num(u.t) } : m.use, b: Math.max(m.b, num(z.b)), u: Math.max(m.u, num(z.u)) };
+  }
+  if (fresh && o.cfg) { const c = o.cfg; if (/^(auto|light|dark)$/.test(c.th)) save.cfg.th = c.th; if (c.snd === 0) save.cfg.snd = 0; fresh = false; }
+  if (shown !== 'shop') dress();
+  if (shown === 'home' && G) { if ($('load').hidden) home(); else stale = true; } // während der Startanimation erst danach auffrischen
+  return true;
+}
+async function link(tries = 0) {
+  if (!window.claude?.use) { if (top === self) navigator.storage?.persist?.().catch(() => {}); return; }
+  const again = () => { cloud = null; where = 'fail'; status(); setTimeout(() => link(tries + 1).catch(again), Math.min(60000, 3000 * (tries + 1))); };
+  where = 'wait'; status();
+  try {
+    const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]), id = db && user && await user.id(); if (!id) return again();
+    const doc = db.doc(`data/users/${id}/progress`);
+    // Bleibt angemeldet: Ein vorläufiger Stand wird nur gelesen, geschrieben wird erst nach der Bestätigung
+    doc.onSnapshot(snap => {
+      const m = snap.metadata || {}; if (m.hasPendingWrites) return;
+      if (snap.exists) merge(JSON.parse(JSON.stringify(snap.data())));
+      if (m.fromCache || cloud) return;
+      cloud = doc; tries = 0; where = 'cloud'; status(); store();
+    }, again);
+  } catch { again(); }
+}
+function status() {
+  const text = { local: 'Dein Spielstand wird automatisch auf diesem Gerät gespeichert. Löschst du die App oder die Browserdaten, ist er weg. Sichere ihn deshalb ab und zu als Datei.', wait: 'Verbindung zu deinem Claude-Konto wird aufgebaut …', cloud: 'Dein Spielstand wird automatisch in deinem Claude-Konto gespeichert.', fail: 'Das Speichern im Claude-Konto klappt gerade nicht. Es wird weiter versucht.' }[where];
+  $('saveText').textContent = text; $('backup').hidden = top !== self;
+}
+$('backup').onclick = async () => {
+  const name = `globle-spielstand-${new Date().toISOString().slice(0, 10)}.json`, file = new File([JSON.stringify(pack())], name, { type: 'application/json' });
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); $('saveText').textContent = 'Spielstand gesichert.'; return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); $('saveText').textContent = 'Spielstand als Datei gesichert.';
+};
+$('restore').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  const f = $('file').files[0]; $('file').value = ''; if (!f) return; let ok = false;
+  try { ok = f.size < 1e6 && merge(JSON.parse(await f.text())); } catch {}
+  if (ok) { store(); SND.buy(); } else shake($('restore')); $('saveText').textContent = ok ? `Spielstand geladen, du hast jetzt ${word(coins())}.` : 'Das ist keine gültige Spielstand-Datei.';
+};
 // know["f:de"] = Zeitstempel der letzten Antwort, negativ wenn falsch
 // Lernstufen: richtig zum fälligen Zeitpunkt = eine Stufe höher, falsch = zurück auf null
 const WAIT = [0, 1, 3, 7, 16, 35, 80], NOW = () => Math.round(Date.now() / 1000);
@@ -210,7 +256,7 @@ function setup(open = true) {
 function sheet() { $('sheet').hidden = false; move($('shade'), [{ opacity: 0 }, { opacity: 1 }], 280); move(card, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 520); }
 async function shut() { if ($('sheet').hidden) return; const y = card.style.transform || 'none'; move($('shade'), [{ opacity: 1 }, { opacity: 0 }], 230, { fill: 'both' }); await move(card, [{ transform: y }, { transform: 'translateY(105%)' }], 230, { easing: 'ease-in', fill: 'both' }).done; $('sheet').hidden = true; card.style.transform = ''; for (const e of [card, $('shade')]) e.getAnimations().forEach(a => a.cancel()); }
 $('shade').onclick = $('close').onclick = () => shut();
-$('info').onclick = () => { $('setup').hidden = true; $('about').hidden = false; $('shTitle').textContent = 'Einstellungen'; $('shSub').textContent = ''; $('install').hidden = top !== self || matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; sheet(); prefs(); };
+$('info').onclick = () => { $('setup').hidden = true; $('about').hidden = false; status(); $('shTitle').textContent = 'Einstellungen'; $('shSub').textContent = ''; $('install').hidden = top !== self || matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; sheet(); prefs(); };
 function prefs() {
   choose('theme', [['auto', 'Auto'], ['light', 'Hell'], ['dark', 'Dunkel']], 'th', () => { prefs(); fade(() => { dress(); home(); }); });
   choose('sound', [[1, 'An'], [0, 'Aus']], 'snd', () => { prefs(); if (cfg().snd) { wake(); setTimeout(SND.ok, 120); } });
@@ -492,7 +538,7 @@ $('guess').addEventListener('blur', () => scrollTo(0, 0));
 function title() { const h = $('home').querySelector('h1'); h.innerHTML = [...'Globle'].map(l => `<span>${l}</span>`).join(''); return h; }
 async function intro() {
   const h = title(), L = $('load'), v = REG.find(x => x[0] === cfg().r); home();
-  if (CALM) { look(); L.hidden = true; return; }
+  if (CALM) { look(); L.hidden = true; if (stale) { stale = false; home(); } return; }
   const wait = ms => new Promise(r => { const t = setTimeout(r, ms); skip.push(() => { clearTimeout(t); r(); }); }), skip = []; let fast = false;
   L.onclick = () => { fast = true; skip.splice(0).forEach(f => f()); };
   const ui = [$('coins'), $('info'), $('regions'), ...$('modes').children]; ui.forEach(e => e.style.opacity = 0); h.style.opacity = 0;
@@ -519,7 +565,7 @@ async function intro() {
   st.animate([{ transform: mid }, { transform: 'none' }], { ...o, fill: 'none' }); const last = h.animate([{ transform: big }, { transform: 'none' }], { ...o, fill: 'none' });
   G.landA = 1; look(cfg().r, 1300);
   ui.forEach(e => e.style.opacity = ''); rise(ui, 60, 36, fast ? 60 : 380);
-  await last.finished.catch(() => {}); L.hidden = true; h.style.cssText = ''; st.style.zIndex = ''; G.spin = cfg().r === 'w'; G.ask();
+  await last.finished.catch(() => {}); L.hidden = true; h.style.cssText = ''; st.style.zIndex = ''; if (stale) { stale = false; home(); } G.spin = cfg().r === 'w'; G.ask();
 }
 
 // ---- Laden ----
