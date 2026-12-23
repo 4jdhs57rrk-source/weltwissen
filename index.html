@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Weltwissen</title>
-<meta name="claude:search" content="Geografie-Quiz auf Deutsch mit einem drehbaren Globus. Man wählt Welt, einen Kontinent oder Deutschland, dann Flaggen, Länder finden, Umriss, Hauptstädte oder Natur (Flüsse, Gebirge, Meere) in drei Schwierigkeitsstufen. Weiße Seite, blauer Globus, gelbe Akzente, runde Formen, animierter Start, dazu Tagesrätsel mit Serie und Coins für Tipps. Ähnlich wie Seterra, Worldle und Globle.">
+<meta name="claude:search" content="Geografie-Quiz auf Deutsch mit einem drehbaren Globus. Man wählt Welt, einen Kontinent oder Deutschland, dann Flaggen, Länder finden, Umriss, Hauptstädte oder Natur (Flüsse, Gebirge, Meere) in drei Schwierigkeitsstufen. Weiße Seite, blauer Globus, gelbe Akzente, runde Formen, animierter Start, dazu Tagesrätsel mit Serie, Töne, Hell- und Dunkelmodus und ein Shop, in dem man mit erspielten Coins App-Stile, Globen und Konfetti freischaltet. Ähnlich wie Seterra, Worldle und Globle.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Weltwissen">
@@ -14,11 +14,12 @@
 <link rel="icon" type="image/png" href="icons/icon-64.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
+<script>try{const s=JSON.parse(localStorage.getItem('weltwissen1'))||{},d=document.documentElement.dataset,u=s.shop?.use||{};d.mode=s.cfg?.th||'auto';d.style=u.s||'klassisch';d.globe=u.g||'klassisch'}catch{}</script>
 
 </head>
 <body>
 <main id="home" class="screen">
-  <header><h1 aria-label="Weltwissen"></h1><div id="coins" class="purse" role="img"><i class="coin"></i><b></b></div><button id="info" class="round" aria-label="Info"><svg viewBox="0 0 24 24"><path d="M12 11v6M12 7v.01"/></svg></button></header>
+  <header><h1 aria-label="Weltwissen"></h1><button id="coins" class="purse"><i class="coin"></i><b></b></button><button id="info" class="round" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><path d="M3 7h9M20 7h1M3 17h1M12 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
   <div class="stage" id="homeStage"></div>
   <div id="panel">
     <div id="regions" role="group" aria-label="Gebiet"></div>
@@ -50,6 +51,15 @@
   <ul id="list"></ul>
   <div id="acts"><button class="big" id="retry"></button><div><button class="plain" id="again">Neue Runde</button><button class="plain" id="back">Zur Auswahl</button></div></div>
 </main>
+<main id="shop" class="screen" hidden>
+  <header><button id="shopBack" class="round" aria-label="Zurück"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><h2>Shop</h2><div id="shopPurse" class="purse"><i class="coin"></i><b></b></div></header>
+  <div class="stage" id="shopStage"></div>
+  <div id="shelf">
+    <div class="seg" id="tabs" role="group" aria-label="Kategorie"></div>
+    <div id="goods"></div>
+    <button class="big" id="buy"></button>
+  </div>
+</main>
 <div id="sheet" hidden>
   <div id="shade"></div>
   <section role="dialog" aria-modal="true" aria-labelledby="shTitle">
@@ -63,8 +73,10 @@
       <button class="big" id="start">Los geht’s</button>
     </div>
     <div id="about">
+      <div><b>Aussehen</b><div class="seg" id="theme" role="group" aria-label="Aussehen"></div></div>
+      <div><b>Töne</b><div class="seg" id="sound" role="group" aria-label="Töne"></div></div>
       <p id="install"><b>Als App nutzen</b>Auf dem iPhone in Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Auf Android im Browser-Menü „App installieren“ wählen.</p>
-      <p><b>Coins</b>Jede richtige Antwort bringt einen Coin. Im Umriss-Modus kostet ein Tipp 10 Coins.</p>
+      <p><b>Coins</b>Jede richtige Antwort bringt einen Coin. Tippe im Menü auf deine Coins, um den Shop zu öffnen.</p>
       <p><b>Quellen</b>Karten: Natural Earth und deutschlandGeoJSON. Flaggen: flag-icons und region-flags. Lage der deutschen Mittelgebirge: vereinfacht. Schrift: Nunito.</p>
       <button class="plain" id="close">Schließen</button>
     </div>

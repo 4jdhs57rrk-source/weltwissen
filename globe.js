@@ -12,7 +12,7 @@ class Globe {
     this.colors(); this.bind();
     const again = () => { this.colors(); this.ask(); };
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
-    this.mo = new MutationObserver(again); this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    this.mo = new MutationObserver(again); this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-mode', 'data-style', 'data-globe'] });
     this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   // Schwerpunkt und Größe je Land: für Ausblenden, Marker und Kameraflug
@@ -58,7 +58,8 @@ class Globe {
   }
   colors() {
     const p = document.createElement('i'); document.body.append(p); this.c = {};
-    for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg', 'river', 'rock']) { p.style.color = `var(--${n})`; this.c[n] = getComputedStyle(p).color; }
+    const as = { sun: 'mark', ok: 'gok', no: 'gno' }; // eigene Signalfarben je Globus
+    for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg', 'river', 'rock']) { p.style.color = `var(--${as[n] || n})`; this.c[n] = getComputedStyle(p).color; }
     p.remove();
   }
   // lens: Karte bleibt rund, auch wenn sie vergrößert ist (Menü und Ergebnis)
