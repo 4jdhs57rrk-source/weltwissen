@@ -1,0 +1,191 @@
+// Drehbarer Globus auf Canvas. Zeichnet Länder (zwei Detailstufen) und optional Bundesländer.
+class Globe {
+  constructor(map) {
+    this.hi = this.prep(map.hi); this.lo = this.prep(map.lo); this.states = this.prep(map.states);
+    this.by = new Map([...this.hi, ...this.states].map(f => [f.id, f]));
+    this.lon = 10; this.lat = 25; this.k = 1; this.spin = false; this.fit = .96; this.landA = 1; this.seen = new Map(); this.pings = []; this.v = null;
+    this.scene = {};
+    this.cv = document.createElement('canvas'); this.cx = this.cv.getContext('2d');
+    this.cv.setAttribute('role', 'img'); this.cv.setAttribute('aria-label', 'Globus');
+    this.ro = new ResizeObserver(() => this.size()); this.ro.observe(this.cv);
+    this.colors(); this.bind();
+    const again = () => { this.colors(); this.ask(); };
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
+    this.mo = new MutationObserver(again); this.mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    this.calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  // Schwerpunkt und Größe je Land: für Ausblenden, Marker und Kameraflug
+  prep(topo) {
+    return topojson.feature(topo, topo.objects.c).features.map(f => {
+      let polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      const real = polys.filter(c => d3.geoArea({ type: 'Polygon', coordinates: c }) > 0); // entartete Ringe weglassen
+      f.flat = !real.length; if (!f.flat) { polys = real; f.geometry = { type: 'MultiPolygon', coordinates: real }; }
+      const areas = polys.map(c => d3.geoArea({ type: 'Polygon', coordinates: c }));
+      const i = areas.indexOf(Math.max(...areas));
+      f.polys = polys; f.areas = areas; f.main = i; f.area = areas.reduce((a, b) => a + b, 0);
+      f.mid = d3.geoCentroid({ type: 'Polygon', coordinates: polys[i] });
+      const far = c => c[0].reduce((m, p) => Math.max(m, d3.geoDistance(p, f.mid)), 0);
+      f.mainR = far(polys[i]); f.r = Math.max(...polys.map(far));
+      return f;
+    });
+  }
+  colors() {
+    const p = document.createElement('i'); document.body.append(p); this.c = {};
+    for (const n of ['sea', 'land', 'dim', 'edge', 'sun', 'ok', 'no', 'ink', 'bg']) { p.style.color = `var(--${n})`; this.c[n] = getComputedStyle(p).color; }
+    p.remove();
+  }
+  // lens: Karte bleibt rund, auch wenn sie vergrößert ist (Menü und Ergebnis)
+  mount(el, lens = false, fit = .96) { el.prepend(this.cv); this.lens = lens; this.fit = fit; this.size(); }
+  ping(id, color) { if (!this.calm) { this.pings.push({ id, color, t0: performance.now() }); this.ask(); } }
+  size() {
+    const w = this.cv.clientWidth, h = this.cv.clientHeight; if (!w || !h) return;
+    const d = Math.min(devicePixelRatio || 1, 2.5);
+    this.w = w; this.h = h; this.R = Math.min(w, h) / 2 * this.fit;
+    this.cv.width = w * d; this.cv.height = h * d; this.cx.setTransform(d, 0, 0, d, 0, 0); this.draw();
+  }
+  show(scene) { this.scene = scene; if (!scene.keep) this.seen.clear(); this.ask(); }
+  ask() { if (!this.raf) this.raf = requestAnimationFrame(t => { this.raf = 0; this.tick(t); this.draw(); }); }
+  tick(t) {
+    if (this.fly) {
+      const f = this.fly; f.t0 ??= t; const u = Math.min(1, (t - f.t0) / f.ms), e = f.ease ? 1 - (1 - u) ** 3 : u < .5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2;
+      this.lon = f.a[0] + f.d * e; this.lat = f.a[1] + (f.b[1] - f.a[1]) * e; this.k = Math.exp(Math.log(f.a[2]) + (Math.log(f.b[2]) - Math.log(f.a[2])) * e);
+      if (u < 1) this.ask(); else { this.fly = null; this.ask(); }
+    } else if (this.v && !this.ptr.size) { // nach dem Loslassen ausrollen
+      const dt = Math.min(40, t - (this.lt || t)), f = Math.exp(-dt / 260); this.turn(this.v[0] * dt, this.v[1] * dt); this.v = [this.v[0] * f, this.v[1] * f];
+      if (Math.hypot(...this.v) < .015) this.v = null; this.ask();
+    } else if (this.spin && !this.ptr.size && !this.calm && !document.hidden) { this.lon += Math.min(60, t - (this.lt || t)) * .006; this.ask(); }
+    this.lt = t;
+  }
+  go(lon, lat, k, ms = 900) {
+    k = Math.min(60, Math.max(.9, k));
+    if (this.calm) { this.lon = lon; this.lat = lat; this.k = k; return this.ask(); }
+    const d = ((lon - this.lon) % 360 + 540) % 360 - 180;
+    this.fly = { a: [this.lon, this.lat, this.k], b: [lon, lat, k], d, ms }; this.v = null; this.ask();
+  }
+  goTo(id, max = 9) { const f = this.by.get(id); this.go(f.mid[0], f.mid[1], Math.min(max, Math.max(1, .42 / Math.sin(Math.min(1.5, Math.max(f.mainR, .012)))))); }
+  zoom(m) { this.go(this.lon, this.lat, (this.fly ? this.fly.b[2] : this.k) * m); }
+  proj() {
+    const s = this.R * this.k, vis = Math.asin(Math.min(1, Math.hypot(this.w, this.h) / 2 / s));
+    this.vis = vis;
+    return d3.geoOrthographic().rotate([-this.lon, -this.lat]).scale(s).translate([this.w / 2, this.h / 2]).precision(0)
+      .clipAngle(Math.min(90, vis * 57.3 + .5) - 1e-3);
+  }
+  draw() {
+    if (!this.w) return;
+    const { cx: x, c, scene: s } = this, p = this.proj(), path = d3.geoPath(p, x), mid = [this.lon, this.lat], S = this.R * this.k;
+    x.clearRect(0, 0, this.w, this.h);
+    const X = this.w / 2, Y = this.h / 2, now = performance.now(), ease = u => 1 - (1 - u) ** 3; let busy = false;
+    x.save();
+    if (this.lens) { x.beginPath(); x.arc(X, Y, this.R, 0, 7); x.clip(); }
+    x.beginPath(); x.arc(X, Y, S, 0, 7); x.fillStyle = c.sea; x.fill(); x.globalAlpha = this.landA;
+    const moving = this.fly || this.v || this.ptr.size || this.spin;
+    const set = this.k > (moving ? 3 : 1.9) ? this.hi : this.lo;
+    x.lineJoin = 'round';
+    // Neue Farben blenden weich ein
+    const age = (id, col) => { let s = this.seen.get(id); if (!s || s.col !== col) this.seen.set(id, s = { col, t0: now }); const u = this.calm ? 1 : Math.min(1, (now - s.t0) / 420); if (u < 1) busy = true; return ease(u); };
+    const paint = (list, active, states) => {
+      for (const f of list) {
+        if (f.flat || d3.geoDistance(f.mid, mid) > f.r + this.vis + .02) continue;
+        const own = s.fill?.get(f.id);
+        x.beginPath(); path(f);
+        const base = !active || active.has(f.id) ? c.land : c.dim, a = own ? age(f.id, own) : 1;
+        if (a < 1 || !own) { x.fillStyle = base; x.fill(); }
+        if (own) { x.globalAlpha = a * this.landA; x.fillStyle = own; x.fill(); x.globalAlpha = this.landA; }
+        x.lineWidth = states ? 1.4 : Math.min(1.1, .45 + this.k * .1); x.strokeStyle = c.edge; x.stroke();
+      }
+    };
+    paint(set, s.active, false);
+    if (s.states) paint(this.states, null, true);
+    // Kleine Länder bekommen einen Ring, damit man sie sieht und trifft
+    for (const id of new Set([...(s.marks || []), ...(!s.plain && s.fill?.keys() || [])])) {
+      const f = this.by.get(id); if (!f || Math.sqrt(f.area) * S > 9) continue;
+      const q = this.spot(f, p); if (!q) continue;
+      const own = s.fill?.get(id);
+      x.beginPath(); x.arc(q[0], q[1], own ? 8 : 6, 0, 7); x.lineWidth = own ? 3 : 1.8; x.strokeStyle = own || c.land;
+      if (own) { x.fillStyle = own; x.globalAlpha = .35; x.fill(); x.globalAlpha = 1; } x.stroke();
+    }
+    x.globalAlpha = 1;
+    // Licht von links oben, dunkler Rand: macht die Scheibe zur Kugel
+    const B = this.lens ? this.R : S;
+    if (B < Math.hypot(this.w, this.h) * 1.2) {
+      const g = x.createRadialGradient(X - B * .35, Y - B * .4, B * .1, X, Y, B);
+      g.addColorStop(0, 'rgba(255,255,255,.16)'); g.addColorStop(.45, 'rgba(255,255,255,0)'); g.addColorStop(.78, 'rgba(4,40,66,.03)'); g.addColorStop(1, 'rgba(4,40,66,.3)');
+      x.beginPath(); x.arc(X, Y, B, 0, 7); x.fillStyle = g; x.fill();
+    }
+    this.pings = this.pings.filter(o => now - o.t0 < 1300);
+    for (const o of this.pings) {
+      const q = this.spot(this.by.get(o.id), p); busy = true; if (!q) continue;
+      for (const lag of [0, 260]) { const u = (now - o.t0 - lag) / 1000; if (u <= 0 || u >= 1) continue; x.beginPath(); x.arc(q[0], q[1], 10 + 70 * ease(u), 0, 7); x.globalAlpha = 1 - u; x.lineWidth = 5 * (1 - u) + 1; x.strokeStyle = o.color; x.stroke(); }
+      x.globalAlpha = 1;
+    }
+    x.restore();
+    for (const id of this.seen.keys()) if (!s.fill?.has(id)) this.seen.delete(id);
+    if (busy) this.ask();
+    for (const [id, text] of s.label || []) {
+      const f = this.by.get(id), q = f && this.spot(f, p); if (!q) continue;
+      x.font = '800 15px Nunito, system-ui, sans-serif'; const w = x.measureText(text).width + 26;
+      const lx = Math.max(w / 2 + 6, Math.min(this.w - w / 2 - 6, q[0])), ly = Math.max(20, q[1] - 26);
+      x.beginPath(); x.roundRect(lx - w / 2, ly - 16, w, 32, 16); x.fillStyle = c.ink; x.fill();
+      x.fillStyle = c.bg; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, lx, ly + 1);
+    }
+  }
+  spot(f, p) { return d3.geoDistance(f.mid, [this.lon, this.lat]) < Math.min(1.55, this.vis + .02) ? p(f.mid) : null; }
+  hit(px, py) {
+    const p = this.proj(), S = this.R * this.k, s = this.scene; let near = null, best = 24;
+    for (const id of s.marks || []) {
+      const f = this.by.get(id); if (Math.sqrt(f.area) * S > 30) continue;
+      const q = this.spot(f, p); if (!q) continue;
+      const d = Math.hypot(q[0] - px, q[1] - py); if (d < best) { best = d; near = id; }
+    }
+    if (Math.hypot(px - this.w / 2, py - this.h / 2) > S) return near;
+    const g = p.invert([px, py]);
+    const over = (s.states ? this.states : this.hi).find(f => d3.geoDistance(f.mid, g) <= f.r + .01 && d3.geoContains(f, g));
+    return near && (best < 12 || !over || !s.marks.has(over.id)) ? near : over ? over.id : near;
+  }
+  bind() {
+    const cv = this.cv, P = this.ptr = new Map(); let moved = 0, multi = false, last = [0, 0, 0];
+    const at = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const turn = this.turn = (dx, dy) => { const g = 57.3 / (this.R * this.k); this.lon -= dx * g / Math.max(.35, Math.cos(this.lat / 57.3)); this.lat = Math.max(-85, Math.min(85, this.lat + dy * g)); };
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); P.set(e.pointerId, at(e)); this.fly = this.v = null; last = [e.timeStamp, 0, 0]; if (P.size === 1) { moved = 0; multi = false; } else multi = true; });
+    cv.addEventListener('pointermove', e => {
+      const a = P.get(e.pointerId); if (!a) return; const b = at(e), dx = b[0] - a[0], dy = b[1] - a[1];
+      if (P.size === 1) { moved += Math.hypot(dx, dy); if (moved > 7 || multi) turn(dx, dy);
+        const dt = Math.max(1, e.timeStamp - last[0]); last = [e.timeStamp, last[1] * .6 + dx / dt * .4, last[2] * .6 + dy / dt * .4]; }
+      else { const o = [...P].find(([i]) => i !== e.pointerId)[1], d0 = Math.hypot(a[0] - o[0], a[1] - o[1]), d1 = Math.hypot(b[0] - o[0], b[1] - o[1]); if (d0 > 5) this.k = Math.min(60, Math.max(.9, this.k * d1 / d0)); turn(dx / 2, dy / 2); }
+      P.set(e.pointerId, b); this.ask();
+    });
+    const up = e => {
+      if (!P.delete(e.pointerId)) return;
+      if (!P.size && !multi && moved > 7 && !this.calm && e.timeStamp - last[0] < 60) this.v = [last[1], last[2]]; this.lt = performance.now(); this.ask();
+      if (e.type === 'pointerup' && !P.size && !multi && moved <= 7 && this.scene.tap) { const [a, b] = at(e); this.scene.tap(this.hit(a, b)); }
+    };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { e.preventDefault(); this.fly = null; this.k = Math.min(60, Math.max(.9, this.k * Math.exp(-e.deltaY * .0016))); this.ask(); }, { passive: false });
+  }
+  // Kürzeste Entfernung zwischen zwei Gebieten in km (Nachbarn: 0)
+  dist(a, b) {
+    const get = id => {
+      const f = id.startsWith('de-') ? this.by.get(id) : this.lo.find(x => x.id === id);
+      return f.vec ??= f.polys.flatMap(c => c[0]).map(([l, t]) => { l /= 57.29578; t /= 57.29578; return [Math.cos(t) * Math.cos(l), Math.cos(t) * Math.sin(l), Math.sin(t)]; });
+    };
+    let m = -1; for (const u of get(a)) for (const v of get(b)) { const d = u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; if (d > m) m = d; }
+    const km = Math.acos(Math.min(1, m)) * 6371; return km < 1.5 ? 0 : Math.round(km);
+  }
+  bearing(a, b) {
+    const [l1, t1] = this.by.get(a).mid.map(v => v / 57.29578), [l2, t2] = this.by.get(b).mid.map(v => v / 57.29578);
+    return Math.atan2(Math.sin(l2 - l1) * Math.cos(t2), Math.cos(t1) * Math.sin(t2) - Math.sin(t1) * Math.cos(t2) * Math.cos(l2 - l1)) * 57.29578;
+  }
+  // Umriss als SVG, ohne weit entfernte Außengebiete
+  outline(id) {
+    const f = this.by.get(id), a = f.areas, m = a[f.main], island = m < f.area * .6;
+    const keep = f.polys.filter((c, i) => {
+      if (i === f.main) return true; const d = d3.geoDistance(d3.geoCentroid({ type: 'Polygon', coordinates: c }), f.mid);
+      return island ? d < .7 && a[i] > m * .01 : d < f.mainR * 1.25 + .026 && (d < f.mainR || a[i] > m * .003);
+    });
+    const g = { type: 'MultiPolygon', coordinates: keep }, c = d3.geoCentroid(g);
+    const p = d3.geoAzimuthalEqualArea().rotate([-c[0], -c[1]]).precision(0).fitExtent([[6, 6], [394, 294]], g);
+    const [[x0, y0], [x1, y1]] = d3.geoPath(p).bounds(g);
+    const thin = d3.geoPath(p).area(g) < (x1 - x0) * (y1 - y0) * .02; // Streuinseln als sichtbare Punkte
+    return `<svg ${thin ? 'style="stroke-width:9"' : ''} viewBox="${x0 - 4} ${y0 - 4} ${x1 - x0 + 8} ${y1 - y0 + 8}" role="img" aria-label="Umriss"><path d="${d3.geoPath(p).digits(1)(g)}"/></svg>`;
+  }
+}

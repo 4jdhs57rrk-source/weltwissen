@@ -1,0 +1,359 @@
+{
+const $ = id => document.getElementById(id);
+const REG = [['w', 'Welt', 12, 24, 1], ['eu', 'Europa', 14, 53, 2.7], ['as', 'Asien', 85, 30, 1.35], ['af', 'Afrika', 18, 2, 1.65], ['na', 'Nordamerika', -90, 34, 1.4], ['sa', 'Südamerika', -60, -21, 1.6], ['oc', 'Ozeanien', 162, -14, 1.4], ['de', 'Deutschland', 10.4, 51.2, 12.5]];
+const SCALE = { w: 12000, eu: 3500, as: 8000, af: 7000, na: 6000, sa: 5000, oc: 8000, de: 650 };
+const ICON = {
+  f: '<path d="M5 21V4M5 4c5-3 8 3 14 0v10c-6 3-9-3-14 0"/>', p: '<path d="M12 21s7-6.5 7-11.5a7 7 0 0 0-14 0C5 14.500 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>',
+  o: '<path d="M7 4l5 1 4-2 3 5-1 5 2 4-6 4-4-2-5 1-1-6 2-4z"/>', c: '<path d="M12 3l2.700 5.700 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3 1.200-6.200L3 9.500l6.300-.8z"/>' };
+const MODE = [
+  ['f', 'Flaggen', 'Flaggen', ['Bekannte Flaggen, vier Antworten', 'Alle Flaggen, ähnliche Antworten', 'Alle Flaggen, Namen selbst eintippen'], ['Vier Antworten', 'Vier ähnliche Antworten', 'Namen selbst eintippen']],
+  ['p', 'Länder finden', 'Länder finden', ['Bekannte Länder, drei Versuche', 'Ohne Zwergstaaten, zwei Versuche', 'Alle Länder, ein Versuch'], ['Drei Versuche', 'Zwei Versuche', 'Ein Versuch']],
+  ['o', 'Umriss', 'Umriss', ['Bekannte Länder, mit Entfernung und Richtung', 'Ohne Zwergstaaten, mit Entfernung', 'Alle Länder, nur die Farbe hilft'], ['Mit Entfernung und Richtung', 'Mit Entfernung', 'Nur die Farbe hilft']],
+  ['c', 'Hauptstädte', 'Hauptstädte', ['Bekannte Länder, vier Antworten', 'Alle Länder, vier Antworten aus der Region', 'Alle Länder, Hauptstadt selbst eintippen'], ['Vier Antworten', 'Vier Antworten', 'Hauptstadt selbst eintippen']]];
+const TWIN = { ro: 'td', td: 'ro', id: 'mc', mc: 'id' }, CLOSE = { nl: 'lu', lu: 'nl' };
+const shuffle = a => { a = [...a]; for (let i = a.length; i > 1;) { const j = Math.random() * i-- | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
+
+// ---- Speicher: sofort lokal, zusätzlich im Konto, wenn verfügbar ----
+const KEY = 'weltwissen1';
+let save = { cfg: { r: 'w', m: 'f', d: 0, n: 10 }, know: {} };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.know) save = { cfg: { ...save.cfg, ...s.cfg }, know: s.know }; } catch {}
+let cloud = null, timer = 0;
+function store() {
+  try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {}
+  if (cloud) { clearTimeout(timer); timer = setTimeout(() => cloud.set({ know: save.know }).catch(() => {}), 1200); }
+}
+async function link() {
+  const [db, user] = await Promise.all([window.claude?.use?.('db'), window.claude?.use?.('user')]); if (!db || !user) return;
+  const id = await user.id(); if (!id) return;
+  const doc = db.doc(`data/users/${id}/progress`), snap = await doc.get();
+  if (snap.metadata?.fromCache) return;
+  const old = snap.exists ? snap.data().know || {} : {};
+  for (const k in old) if (Math.abs(old[k]) > Math.abs(save.know[k] || 0)) save.know[k] = old[k];
+  cloud = doc; store(); if (shown === 'home' && G && $('load').hidden) home();
+}
+// know["f:de"] = Zeitstempel der letzten Antwort, negativ wenn falsch
+const learn = (p, ok) => { save.know[cfg().m + ':' + p.id] = (ok ? 1 : -1) * Math.round(Date.now() / 1000); store(); };
+const cfg = () => save.cfg;
+
+let P, BY, FLAG, G, run = null;
+const urls = {};
+const flagUrl = id => urls[id] ??= URL.createObjectURL(FLAG[id].startsWith('w:')
+  ? new Blob([Uint8Array.from(atob(FLAG[id].slice(2)), c => c.charCodeAt())], { type: 'image/webp' }) : new Blob([FLAG[id]], { type: 'image/svg+xml' }));
+const inReg = r => P.filter(p => r === 'w' ? p.r !== 'de' : p.r === r);
+function pool({ r, m, d }) {
+  const all = inReg(r); if (r === 'de' || d === 2) return all;
+  if (d === 0) return all.filter(p => p.e);
+  return m === 'f' || m === 'c' ? all : all.filter(p => p.km >= 1000);
+}
+
+// ---- Eingaben vergleichen ----
+const norm = (s, long) => { s = s.toLowerCase().replace(/ß/g, 'ss'); if (long) s = s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue');
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' und ').replace(/^(saint|sankt)\b/, 'st').replace(/[^a-z0-9]/g, ''); };
+const keys = list => [...new Set(list.flatMap(s => [norm(s), norm(s, true)]))];
+const names = p => p.kn ??= keys([p.n, ...(p.a || [])]), caps = p => p.kc ??= keys([p.c, ...(p.ca || [])]);
+function lev(a, b) { let v = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let w = [i]; for (let j = 1; j <= b.length; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] !== b[j - 1])); v = w; } return v[b.length]; }
+// Findet das gemeinte Land; kleine Tippfehler sind erlaubt, solange nichts anderes exakt passt
+function read(text, list, get) {
+  const q = keys([text]); if (!q[0]) return null;
+  const exact = list.filter(p => get(p).some(k => q.includes(k))); if (exact.length) return exact;
+  let best = 9, hit = [];
+  for (const p of list) for (const k of get(p)) for (const u of q) { const max = k.length > 8 ? 2 : k.length > 4 ? 1 : 0, d = lev(u, k); if (d <= max && d < best) { best = d; hit = [p]; } }
+  return hit.length ? hit : null;
+}
+
+// ---- Bewegung ----
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches, SPRING = 'cubic-bezier(.3,1.45,.45,1)', GLIDE = 'cubic-bezier(.22,.9,.3,1)';
+const move = (el, frames, ms, o = {}) => { const a = el.animate(frames, { duration: CALM ? 1 : ms, easing: GLIDE, fill: 'backwards', ...o, delay: CALM ? 0 : o.delay || 0 }); a.done = a.finished.catch(() => {}); return a; };
+const rise = (els, gap = 45, from = 22, first = 0) => [...els].filter(e => e && !e.hidden).forEach((e, i) => move(e, [{ opacity: 0, transform: `translateY(${from}px) scale(.97)` }, { opacity: 1, transform: 'none' }], 520, { delay: first + i * gap }));
+const pop = (el, o) => move(el, [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], 480, { easing: SPRING, ...o });
+const shake = el => move(el, [0, -9, 8, -6, 4, 0].map(x => ({ transform: `translateX(${x}px)` })), 420, { easing: 'ease-out' });
+const pulse = el => move(el, [{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], 460, { easing: 'ease-out' });
+function pill(box) { const on = box.querySelector('[aria-pressed=true]'), p = box.querySelector('.pill'); if (on && p) { p.style.width = on.offsetWidth + 'px'; p.style.transform = `translate(${on.offsetLeft}px,${box.id === 'regions' ? on.offsetTop : 0}px)`; } }
+function confetti() {
+  if (CALM) return; const w = innerWidth, col = ['var(--sun)', 'var(--sea)', 'var(--ok)', 'var(--sun)'];
+  for (let i = 0; i < 46; i++) { const b = document.createElement('i'), s = 7 + Math.random() * 9; b.className = 'bit'; b.style.cssText = `left:${w / 2}px;top:24vh;width:${s}px;height:${s}px;background:${col[i % 4]}`; document.body.append(b);
+    const x = (Math.random() - .5) * Math.min(w, 700) * 1.1, y = -60 - Math.random() * 190;
+    b.animate([{ transform: 'translate(0,0) scale(0)' }, { transform: `translate(${x * .7}px,${y}px) scale(1)`, offset: .28, easing: 'cubic-bezier(.4,0,.9,.6)' }, { transform: `translate(${x}px,${innerHeight * .85}px) scale(.8)` }], { duration: 1700 + Math.random() * 900, easing: 'cubic-bezier(.1,.8,.4,1)' }).onfinish = () => b.remove(); }
+}
+// Wechselt den Bildschirm: alter blendet weg, neuer baut sich auf
+let shown = 'home';
+async function screen(id, fill) {
+  const old = $(shown);
+  if (shown !== id) await move(old, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], 170, { easing: 'ease-in', fill: 'both' }).done;
+  for (const s of ['home', 'play', 'end']) $(s).hidden = s !== id;
+  old.getAnimations().forEach(a => a.cancel()); shown = id; fill();
+}
+
+// ---- Menü ----
+const choose = (el, list, key, done) => {
+  const box = $(el), sig = list.map(l => l[1]).join();
+  if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = '<i class="pill"></i>' + list.map(([v, h]) => `<button data-v="${v}">${h}</button>`).join('');
+    for (const b of box.querySelectorAll('button')) b.onclick = () => { cfg()[key] = key === 'r' ? b.dataset.v : +b.dataset.v; store(); done(); }; }
+  for (const b of box.querySelectorAll('button')) b.setAttribute('aria-pressed', String(cfg()[key]) === b.dataset.v); pill(box);
+};
+const known = (m, all) => all.filter(p => save.know[m + ':' + p.id] > 0).length;
+function home() {
+  run = null; const c = cfg(), de = c.r === 'de', all = inReg(c.r);
+  G.mount($('homeStage'), true);
+  choose('regions', REG, 'r', () => { home(); look(); });
+  const box = $('regions'), on = box.querySelector('[aria-pressed=true]'); box.scrollTo({ left: on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2, behavior: CALM ? 'auto' : 'smooth' });
+  if (!$('modes').children.length) {
+    $('modes').innerHTML = MODE.map(m => `<button data-v="${m[0]}"><span class="dial"><svg class="arc" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22"/><circle cx="24" cy="24" r="22" pathLength="100"/></svg><svg class="ico" viewBox="0 0 24 24">${ICON[m[0]]}</svg></span>${m[1]}</button>`).join('');
+    for (const b of $('modes').children) b.onclick = () => { cfg().m = b.dataset.v; store(); setup(); };
+  }
+  for (const b of $('modes').children) { const n = known(b.dataset.v, all), s = b.querySelector('svg'); s.classList.toggle('nil', !n); s.style.setProperty('--p', n / all.length * 100); b.setAttribute('aria-label', `${b.textContent}, ${n} von ${all.length} gekonnt`); }
+  const fill = new Map(all.map(p => [p.id, G.c.sun]));
+  G.show(c.r === 'w' ? {} : de ? { keep: true, plain: true, states: true, active: new Set(), fill } : { keep: true, plain: c.r === 'eu', fill });
+  G.spin = c.r === 'w'; G.ask();
+}
+function goHome() { screen('home', () => { home(); look(); pop($('homeStage'), { easing: GLIDE }); rise([$('home').querySelector('header'), $('regions'), ...$('modes').children]); }); }
+function look(r = cfg().r, ms) { const v = REG.find(x => x[0] === r); G.go(v[2], v[3], v[4], ms); }
+
+// ---- Blatt für Schwierigkeit und Länge ----
+const card = $('sheet').querySelector('section');
+function setup(open = true) {
+  const c = cfg(), de = c.r === 'de', all = inReg(c.r), n = pool(c).length, m = MODE.find(m => m[0] === c.m);
+  $('setup').hidden = false; $('about').hidden = true;
+  $('shTitle').textContent = m[1]; $('shSub').textContent = `${REG.find(r => r[0] === c.r)[1]}, ${known(c.m, all)} von ${all.length} gekonnt`;
+  if (open) sheet();
+  const again = () => setup(false);
+  choose('diffs', [[0, 'Leicht'], [1, 'Mittel'], [2, 'Schwer']], 'd', again); choose('lens', [[5, '5'], [10, '10'], [20, '20'], [0, 'Alle']], 'n', again);
+  const text = `${m[de ? 4 : 3][c.d]}, ${n} ${de ? 'Bundesländer' : 'Länder'}`;
+  if ($('desc').textContent !== text) { $('desc').textContent = text; if (!open) move($('desc'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 320); }
+}
+function sheet() { $('sheet').hidden = false; move($('shade'), [{ opacity: 0 }, { opacity: 1 }], 280); move(card, [{ transform: 'translateY(100%)' }, { transform: 'none' }], 520); }
+async function shut() { if ($('sheet').hidden) return; const y = card.style.transform || 'none'; move($('shade'), [{ opacity: 1 }, { opacity: 0 }], 230, { fill: 'both' }); await move(card, [{ transform: y }, { transform: 'translateY(105%)' }], 230, { easing: 'ease-in', fill: 'both' }).done; $('sheet').hidden = true; card.style.transform = ''; for (const e of [card, $('shade')]) e.getAnimations().forEach(a => a.cancel()); }
+$('shade').onclick = $('close').onclick = () => shut();
+$('info').onclick = () => { $('setup').hidden = true; $('about').hidden = false; $('shTitle').textContent = 'Über Weltwissen'; $('shSub').textContent = ''; $('install').hidden = top !== self || matchMedia('(display-mode: standalone)').matches || !!navigator.standalone; sheet(); };
+{ // Blatt mit dem Finger nach unten wegziehen
+  let y0 = null, d = 0;
+  card.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; y0 = e.clientY; d = 0; card.setPointerCapture(e.pointerId); });
+  card.addEventListener('pointermove', e => { if (y0 === null) return; d = Math.max(0, e.clientY - y0); card.style.transform = `translateY(${d}px)`; });
+  const up = () => { if (y0 === null) return; y0 = null; if (d > 90) shut(); else { const f = card.style.transform; card.style.transform = ''; if (f) move(card, [{ transform: f }, { transform: 'none' }], 380); } };
+  card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
+}
+addEventListener('resize', () => ['regions', 'diffs', 'lens'].forEach(i => pill($(i))));
+
+// ---- Runde ----
+function start(list) {
+  const c = cfg(); list ??= shuffle(pool(c)).slice(0, c.n || 999);
+  run = { c: { ...c }, q: list, i: 0, res: [] }; G.spin = false;
+  shut(); screen('play', () => { G.mount($('playStage')); question(); });
+}
+let auto = 0;
+function question() {
+  clearTimeout(auto);
+  const { c, q, i } = run, p = run.p = q[i], de = c.r === 'de', typed = c.m === 'o' || c.d === 2 && c.m !== 'p';
+  run.done = false; run.tries = []; run.typed = typed;
+  $('bar').firstElementChild.style.width = i / q.length * 100 + '%'; $('num').textContent = `${i + 1}/${q.length}`;
+  const ask = { f: [de ? 'Zu welchem Bundesland gehört diese Flagge?' : 'Zu welchem Land gehört diese Flagge?', ''], p: ['Tippe auf', p.n], o: [de ? 'Welches Bundesland ist das?' : 'Welches Land ist das?', ''], c: [de ? 'Wie heißt die Landeshauptstadt von' : 'Wie heißt die Hauptstadt?', p.n] }[c.m];
+  $('askSmall').textContent = ask[0]; $('askBig').textContent = ask[1]; $('askBig').hidden = !ask[1];
+  $('pic').hidden = c.m === 'p' || c.m === 'c'; $('pic').style.flex = '';
+  $('pic').innerHTML = '';
+  if (c.m === 'f') { $('pic').style.flex = typed ? '' : '1'; const im = flagImg(p, typed ? 30 : 38); $('pic').append(im); }
+  if (c.m === 'o') { $('pic').innerHTML = G.outline(p.id); $('pic').style.height = 'min(34vh,320px)'; } else $('pic').style.height = '';
+  $('typing').hidden = !typed; $('guess').value = ''; $('sugg').innerHTML = ''; $('sugg').hidden = c.m !== 'o';
+  $('guess').placeholder = c.m === 'c' ? 'Hauptstadt' : de ? 'Bundesland' : 'Land'; $('guess').setAttribute('aria-label', $('guess').placeholder);
+  $('tries').innerHTML = ''; $('tries').hidden = c.m !== 'o';
+  $('opts').hidden = typed || c.m === 'p'; $('next').hidden = true; $('msg').hidden = true;
+  $('giveup').hidden = !typed; $('giveup').textContent = c.m === 'o' ? 'Auflösen' : 'Weiß ich nicht';
+  $('foot').hidden = !typed;
+  // Bei Flaggen und vor dem ersten Umriss-Tipp gibt es keinen Globus
+  stage(c.m === 'p' || c.m === 'c');
+  if (!$('opts').hidden) options(p);
+  const all = inReg(c.r), ids = new Set(all.map(x => x.id));
+  const base = { keep: c.m === 'p' }; Object.assign(base, de ? { states: true, active: new Set() } : { active: ids });
+  if (c.m === 'p') {
+    run.left = [3, 2, 1][c.d]; const fill = new Map();
+    if (c.d < 2) run.res.forEach(r => fill.set(r.p.id, r.ok ? tint('ok') : tint('no')));
+    G.show({ ...base, fill, marks: ids, label: new Map(), tap: find }); if (!i) look();
+  } else if (c.m === 'c') { G.show({ ...base, fill: new Map([[p.id, G.c.sun]]) }); de ? look() : G.goTo(p.id, 5); }
+  else G.show({ ...base, fill: new Map(), label: new Map() });
+  rise([$('askSmall'), $('askBig')], 50, 14);
+  if (!$('pic').hidden) move($('pic').firstElementChild, [{ opacity: 0, transform: 'translateX(70px) rotate(3deg) scale(.9)' }, { opacity: 1, transform: 'none' }], 620);
+  $('opts').className = ''; rise($('opts').children, 55, 26, 90); if (typed) rise([$('typing'), $('giveup')], 60, 18, 120);
+  if (typed && matchMedia('(hover:hover)').matches) $('guess').focus();
+}
+const tint = n => { const m = G.c[n].match(/[\d.]+/g).map(Number), l = G.c.land.match(/[\d.]+/g).map(Number); return `rgb(${[0, 1, 2].map(i => Math.round(m[i] * .5 + l[i] * .5)).join()})`; };
+function stage(on) { const fresh = on && $('playStage').hidden; if (fresh) move($('playStage'), [{ opacity: 0, transform: 'translateY(50px) scale(.94)' }, { opacity: 1, transform: 'none' }], 620); $('playStage').hidden = !on; $('play').classList.toggle('globe', on); }
+function flagImg(p, vh) { const im = new Image(); im.src = flagUrl(p.id); im.alt = 'Flagge'; im.className = 'flag'; im.style.cssText = `aspect-ratio:${p.ar};width:min(88%,460px,${(vh * p.ar).toFixed(1)}vh)`; return im; }
+
+function options(p) {
+  const { c } = run, all = pool(c), bad = x => x.id === p.id || TWIN[p.id] === x.id || CLOSE[p.id] === x.id; let o;
+  if (c.d === 1 && c.m === 'f') { const near = p.s.map(i => BY.get(i)).filter(x => !bad(x) && all.includes(x)); o = shuffle(near.slice(0, 4)).slice(0, 3); }
+  else if (c.d === 1) o = shuffle(all.filter(x => !bad(x) && x.r === p.r)).slice(0, 3);
+  else o = [];
+  for (const x of shuffle(all)) { if (o.length >= 3) break; if (!bad(x) && !o.includes(x)) o.push(x); }
+  $('opts').innerHTML = '';
+  for (const x of shuffle([p, ...o])) {
+    const b = document.createElement('button'); b.textContent = c.m === 'c' ? x.c : x.n; b.dataset.id = x.id; b.lang = 'de';
+    b.onclick = () => { if (run.done) return; if (x !== p) b.className = 'no'; finish(x === p); }; $('opts').append(b);
+  }
+}
+
+function finish(ok, extra) {
+  const { p, c } = run; if (run.done) return; run.done = true;
+  run.res.push({ p, ok, t: run.tries.length }); learn(p, ok && (c.m !== 'o' || run.tries.length <= 4));
+  for (const b of $('opts').children) if (b.dataset.id === p.id) { b.className = 'ok'; if (ok) pulse(b); } else if (b.className === 'no') shake(b);
+  $('opts').className = 'done'; if (!$('pic').hidden) (ok ? pulse : shake)($('pic').firstElementChild); if (!$('playStage').hidden) G.ping(p.id, ok ? G.c.ok : G.c.sun);
+  $('guess').blur(); $('giveup').hidden = true; $('typing').hidden = true;
+  $('foot').hidden = false; $('msg').hidden = false; $('next').hidden = false;
+  const sub = extra || (c.m === 'c' ? p.n : `Hauptstadt: ${p.c}`);
+  const answer = c.m === 'c' ? p.c : p.n;
+  $('msg').innerHTML = `<b class="${ok ? 'g' : 'r'}">${ok ? 'Richtig' : 'Leider nein'}: ${esc(answer)}</b><span>${esc(sub)}</span>`;
+  rise([$('msg'), $('next')], 60, 16);
+  $('next').textContent = run.i + 1 < run.q.length ? 'Weiter' : 'Ergebnis ansehen';
+  $('bar').firstElementChild.style.width = (run.i + 1) / run.q.length * 100 + '%';
+  if (ok && c.m !== 'o') auto = setTimeout(next, 1300);
+}
+function next() { clearTimeout(auto); if (!run?.done || run.done === 'gone') return; run.done = 'gone';
+  if (++run.i >= run.q.length) return end(); const r = run;
+  const out = [$('ask'), $('pic'), $('opts'), $('foot')].filter(e => !e.hidden).map(e => move(e, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${e.id === 'pic' ? -70 : 0}px)` }], 160, { easing: 'ease-in', fill: 'both' }));
+  Promise.all(out.map(a => a.done)).then(() => { out.forEach(a => a.cancel()); if (run === r) question(); });
+}
+
+// Länder finden
+let hush = 0;
+function find(id) {
+  if (run.done || !id) return; const { p, c } = run, s = G.scene, f = G.by.get(id);
+  clearTimeout(hush);
+  if (!s.marks.has(id)) { note(id, `${f.properties.n || ''}`); return; }
+  run.tries.push(id);
+  if (id === p.id) { s.label.clear(); s.fill.set(id, G.c.ok); s.label.set(id, p.n); G.ask(); return finish(true); }
+  if (--run.left > 0) {
+    const old = s.fill.get(id); s.fill.set(id, G.c.no); note(id, BY.get(id).n, () => { old ? s.fill.set(id, old) : s.fill.delete(id); });
+    shake($('ask')); $('askSmall').textContent = `Noch ${run.left === 1 ? 'ein Versuch' : run.left + ' Versuche'}`; return;
+  }
+  s.fill.set(id, G.c.no); s.label.clear(); s.fill.set(p.id, G.c.sun); s.label.set(p.id, p.n);
+  c.r === 'de' ? G.ask() : G.goTo(p.id, Math.max(3, Math.min(G.k, 9)));
+  finish(false, `Du hast ${BY.get(id).n} angetippt`);
+}
+function note(id, text, undo) {
+  const s = G.scene; s.label.clear(); s.label.set(id, text); G.ask();
+  const ends = run.undo; ends?.(); run.undo = undo;
+  hush = setTimeout(() => { run && (run.undo?.(), run.undo = null); s.label.delete(id); G.ask(); }, 1500);
+}
+
+// Tippen: Flaggen, Hauptstädte, Umriss
+$('form').onsubmit = e => {
+  e.preventDefault(); if (!run || run.done) return; const { p, c } = run, text = $('guess').value; if (!text.trim()) return;
+  const all = inReg(c.r);
+  if (c.m === 'o') { const hit = read(text, all, names) || suggest(text).slice(0, 1); if (hit[0]) guess(hit[0]); else { $('askSmall').textContent = 'Das kenne ich nicht. Prüfe die Schreibweise.'; $('guess').select(); } return; }
+  const hit = read(text, all, c.m === 'c' ? caps : names) || [], twin = c.m === 'f' && hit.find(x => x.id === TWIN[p.id]);
+  const ok = hit.includes(p) || !!twin;
+  finish(ok, ok ? (twin && !hit.includes(p) ? `${twin.n} hat praktisch dieselbe Flagge, das zählt auch` : '') : `Deine Antwort: ${text.trim()}`);
+};
+function suggest(text) {
+  const q = norm(text); if (!q) return []; const used = new Set(run.tries.map(t => t.id));
+  const rank = p => Math.min(...names(p).map((k, i) => k.startsWith(q) ? (i ? 1 : 0) : q.length > 2 && k.includes(q) ? 2 : 9));
+  return inReg(run.c.r).filter(p => !used.has(p.id) && rank(p) < 9).sort((a, b) => rank(a) - rank(b) || a.n.localeCompare(b.n, 'de')).slice(0, 7);
+}
+$('guess').oninput = () => {
+  if (run?.c.m !== 'o') return; $('sugg').innerHTML = ''; $('sugg').scrollLeft = 0;
+  for (const p of suggest($('guess').value)) { const b = document.createElement('button'); b.type = 'button'; b.textContent = p.n; b.onclick = () => guess(p); $('sugg').append(b); }
+  if (!$('sugg').dataset.on) rise($('sugg').children, 30, 10); $('sugg').dataset.on = $('sugg').children.length ? 1 : '';
+};
+// 0 = weit weg (rot), 1 = direkt daneben (grün)
+const heat = t => { const s = [[200, 40, 32], [238, 120, 40], [250, 205, 60], [150, 205, 70], [70, 180, 85]], x = Math.max(0, Math.min(.999, t)) * 4, i = x | 0; return `rgb(${s[i].map((v, j) => Math.round(v + (s[i + 1][j] - v) * (x - i))).join()})`; };
+function guess(g) {
+  const { p, c } = run; if (run.done) return; $('guess').value = ''; $('sugg').innerHTML = '';
+  if (run.tries.some(t => t.id === g.id)) { $('askSmall').textContent = `${g.n} hattest du schon`; return; }
+  const win = g === p, km = win ? 0 : G.dist(g.id, p.id), t = 1 - Math.min(1, km / SCALE[c.r]) ** .6;
+  run.tries.push({ id: g.id, km });
+  const s = G.scene, col = win ? G.c.ok : heat(t); s.fill.set(g.id, col); s.label = new Map([[g.id, g.n]]);
+  $('guess').blur(); $('pic').style.height = 'min(19vh,170px)'; stage(true); G.size();
+  const de = c.r === 'de'; if (de && run.tries.length === 1) look(); else if (!de) G.goTo(g.id, 3.2);
+  const n = run.tries.length; $('askSmall').textContent = win ? '' : km === 0 ? 'Direkter Nachbar!' : t > .72 ? 'Sehr nah dran' : t > .45 ? 'Es wird wärmer' : 'Noch weit weg';
+  if (!win) {
+    const d = document.createElement('div');
+    d.innerHTML = `<i style="background:${col}"></i>${esc(g.n)}${c.d < 2 ? `<span>${km ? km.toLocaleString('de') + ' km' : 'Nachbar'}</span>` : ''}${c.d === 0 ? `<svg viewBox="0 0 24 24" role="img" aria-label="Richtung zum Ziel" style="transform:rotate(${Math.round(G.bearing(g.id, p.id))}deg)"><path d="M12 21V4M5 11l7-7 7 7"/></svg>` : ''}`;
+    $('tries').prepend(d); $('tries').scrollLeft = 0; pop(d); G.ping(g.id, col); shake($('pic').firstElementChild); return;
+  }
+  finish(true, `${n === 1 ? 'Beim ersten Versuch' : `Nach ${n} Versuchen`}, Hauptstadt: ${p.c}`);
+}
+$('giveup').onclick = () => {
+  const { p, c } = run; if (c.m === 'o') { stage(true); $('pic').style.height = 'min(19vh,170px)'; $('askSmall').textContent = ''; G.scene.fill.set(p.id, G.c.sun); G.scene.label = new Map([[p.id, p.n]]); G.size(); c.r === 'de' ? look() : G.goTo(p.id, 4); }
+  finish(false);
+};
+
+// ---- Ergebnis ----
+function end() { screen('end', result); }
+function result() {
+  G.mount($('endStage'), true, .84);
+  const { res, c } = run, ok = res.filter(r => r.ok).length, bad = res.filter(r => !r.ok), de = c.r === 'de', q = ok / res.length;
+  const t0 = performance.now(), count = t => { const u = CALM ? 1 : Math.min(1, Math.max(0, t - t0) / 900); $('score').textContent = `${Math.round(ok * (1 - (1 - u) ** 3))} von ${res.length}`; if (u < 1) requestAnimationFrame(count); }; count(t0);
+  const arc = $('ring').lastElementChild; arc.style.opacity = q ? 1 : 0; arc.style.strokeDasharray = `${q * 100} 200`; move(arc, [{ strokeDasharray: '0 200' }, { strokeDasharray: `${q * 100} 200` }], 1200, { delay: 150 });
+  const avg = res.filter(r => r.ok).reduce((a, r) => a + r.t, 0) / (ok || 1);
+  $('scoreText').textContent = c.m === 'o' && ok ? `im Schnitt ${avg.toLocaleString('de', { maximumFractionDigits: 1 })} Versuche pro Umriss` : q === 1 ? 'Alles richtig' : q >= .7 ? 'Starke Runde' : q >= .4 ? 'Die Fehler unten kannst du direkt üben' : 'Das wird mit jeder Runde mehr';
+  $('list').innerHTML = [...bad, ...res.filter(r => r.ok)].map(({ p, ok }) => `<li><img src="${flagUrl(p.id)}" alt=""><div>${esc(p.n)}<small>${esc(p.c)}</small></div><span style="color:var(--${ok ? 'ok' : 'no'})">${ok ? 'Richtig' : 'Falsch'}</span></li>`).join(''); $('list').scrollTop = 0;
+  $('retry').hidden = !bad.length; $('retry').textContent = bad.length === 1 ? 'Fehler üben' : `${bad.length} Fehler üben`; $('retry').onclick = () => start(shuffle(bad.map(r => r.p)));
+  G.show({ ...(de ? { states: true, active: new Set() } : {}), fill: new Map(res.map(r => [r.p.id, r.ok ? G.c.ok : G.c.no])) }); G.spin = c.r === 'w'; look();
+  pop($('endStage')); rise([$('sum'), ...[...$('list').children].slice(0, 9), $('acts')], 50, 24, 120); if (q >= .7) setTimeout(confetti, 350);
+}
+$('start').onclick = () => start(); $('again').onclick = () => start(); $('next').onclick = next;
+$('back').onclick = goHome;
+$('quit').onclick = () => { clearTimeout(auto); clearTimeout(hush); if (run.res.length) end(); else goHome(); };
+$('zin').onclick = () => G.zoom(1.8); $('zout').onclick = () => G.zoom(1 / 1.8);
+addEventListener('keydown', e => { if (!run || $('play').hidden) return; if (e.key === 'Enter' && run.done && e.target.id !== 'next') { e.preventDefault(); next(); } else if (/^[1-4]$/.test(e.key) && !run.typed) $('opts').children[e.key - 1]?.click(); });
+
+// ---- Die Seite selbst lässt sich nicht zoomen, nur die Karte ----
+for (const t of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+// iOS schiebt die Seite beim Tippen hoch und lässt sie manchmal dort stehen
+$('guess').addEventListener('blur', () => scrollTo(0, 0));
+
+// ---- Startanimation: Kugel, Umlaufbahn, Kontinente, Name, dann gleitet alles an seinen Platz ----
+function title() { const h = $('home').querySelector('h1'); h.innerHTML = [...'Weltwissen'].map(l => `<span>${l}</span>`).join(''); return h; }
+async function intro() {
+  const h = title(), L = $('load'), v = REG.find(x => x[0] === cfg().r); home();
+  if (CALM) { G.lon = v[2]; G.lat = v[3]; G.k = v[4]; G.ask(); L.hidden = true; return; }
+  const wait = ms => new Promise(r => { const t = setTimeout(r, ms); skip.push(() => { clearTimeout(t); r(); }); }), skip = []; let fast = false;
+  L.onclick = () => { fast = true; skip.splice(0).forEach(f => f()); };
+  const ui = [$('info'), $('regions'), ...$('modes').children]; ui.forEach(e => e.style.opacity = 0); h.style.opacity = 0;
+  // Der echte Globus übernimmt genau dort, wo die Ladekugel steht
+  const st = $('homeStage'), a = st.getBoundingClientRect(), b = $('ball').getBoundingClientRect(), size = Math.min(a.width, a.height) * G.fit;
+  const pos = (s, dy = 0) => `translate(${b.left + b.width / 2 - a.left - a.width / 2}px,${b.top + b.height / 2 - a.top - a.height / 2 + dy}px) scale(${s})`, from = pos(190 / size), mid = pos(204 / size);
+  G.spin = false; G.k = 1; G.lat = 8; G.lon = v[2] - 560; G.landA = 0; st.style.transform = from; st.style.zIndex = 7; st.style.position = 'relative';
+  G.fly = { a: [G.lon, 8, 1], b: [v[2], 22, 1], d: 560, ms: 2300 }; G.fly.ease = 'out'; G.ask();
+  const t0 = performance.now(), land = t => { G.landA = Math.max(0, Math.min(1, (t - t0 - 120) / 650)); if (G.landA < 1) requestAnimationFrame(land); }; requestAnimationFrame(land);
+  $('ball').style.visibility = 'hidden'; const ring = L.querySelector('svg');
+  const grow = st.animate([{ transform: from }, { transform: mid }], { duration: 900, easing: SPRING, fill: 'both' });
+  await wait(420); // Umlaufbahn schließt sich und löst sich als Welle auf
+  ring.querySelector('circle').animate([{ strokeDasharray: '22 78' }, { strokeDasharray: '100 0' }], { duration: 420, easing: 'ease-in-out', fill: 'both' });
+  await wait(400);
+  ring.animate([{ scale: 1, opacity: 1 }, { scale: 2.6, opacity: 0 }], { duration: 750, easing: 'cubic-bezier(.1,.7,.3,1)', fill: 'both' });
+  // Buchstaben springen einzeln unter dem Globus hoch
+  const hb = h.getBoundingClientRect(), s = Math.min(1.5, (innerWidth - 48) / hb.width), big = `translate(${innerWidth / 2 - hb.left - hb.width * s / 2}px,${b.bottom + 34 - hb.top}px) scale(${s})`;
+  h.style.cssText = `position:relative;z-index:8;transform-origin:0 0;transform:${big}`;
+  [...h.children].forEach((l, i) => move(l, [{ opacity: 0, transform: 'translateY(34px) rotate(8deg) scale(.5)' }, { opacity: 1, transform: 'none' }], 560, { easing: SPRING, delay: i * 42 }));
+  await wait(1150);
+  L.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'both' });
+  const o = { duration: fast ? 380 : 850, easing: 'cubic-bezier(.6,0,.15,1)', fill: 'both' };
+  grow.cancel(); st.style.transform = ''; h.style.transform = ''; h.style.transformOrigin = '0 0';
+  st.animate([{ transform: mid }, { transform: 'none' }], { ...o, fill: 'none' }); const last = h.animate([{ transform: big }, { transform: 'none' }], { ...o, fill: 'none' });
+  G.landA = 1; look(cfg().r, 1300);
+  ui.forEach(e => e.style.opacity = ''); rise(ui, 60, 36, fast ? 60 : 380);
+  await last.finished.catch(() => {}); L.hidden = true; h.style.cssText = ''; st.style.zIndex = ''; G.spin = cfg().r === 'w'; G.ask();
+}
+
+// ---- Laden ----
+(async () => {
+  const get = async f => { const r = await fetch(f); if (!r.ok) throw Error(f + ' ' + r.status); return r.json(); };
+  const [map, places, flags] = await Promise.all([get('map.json'), get('places.json'), get('flags.json')]);
+  P = places; BY = new Map(P.map(p => [p.id, p])); FLAG = flags; G = new Globe(map);
+  // Laufende Runde überlebt ein Neuladen nach einem Update
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => run && shown === 'play' ? { c: run.c, q: run.q.map(p => p.id), i: run.i + (run.done ? 1 : 0), res: run.res.map(r => [r.p.id, r.ok, r.t]) } : {});
+  const boot = d => {
+    const q = d?.q?.map(i => BY.get(i)).filter(Boolean);
+    if (q?.length && d.i < q.length) { $('load').hidden = true; for (const s of ['home', 'play']) $(s).hidden = s !== 'play'; shown = 'play'; title(); save.cfg = { ...d.c }; run = { c: { ...d.c }, q, i: d.i, res: d.res.map(([i, ok, t]) => ({ p: BY.get(i), ok, t })) }; G.mount($('playStage')); question(); look(); } else intro();
+  };
+  await document.fonts?.load('900 30px Nunito').catch(() => {});
+  hot?.ready ? hot.ready(boot) : boot(hot?.data);
+  document.fonts?.ready.then(() => G.ask()); link().catch(() => {});
+})().catch(e => { console.error(e); $('loadText').textContent = 'Die Karten konnten nicht geladen werden. Bitte die Seite neu öffnen.'; });
+// Offline-Modus nur in der eigenständigen Web-App
+if (top === self && 'serviceWorker' in navigator && /github\.io$|^localhost$/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+}

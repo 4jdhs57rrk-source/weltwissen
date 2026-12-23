@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Weltwissen</title>
+<meta name="claude:search" content="Geografie-Quiz auf Deutsch mit einem drehbaren Globus. Man wählt Welt, einen Kontinent oder Deutschland, dann Flaggen, Länder finden, Umriss oder Hauptstädte in drei Schwierigkeitsstufen. Weiße Seite, blauer Globus, gelbe Akzente, runde Formen, animierter Start. Ähnlich wie Seterra, Worldle und Globle.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Weltwissen">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1518" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-64.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+
+</head>
+<body>
+<main id="home" class="screen">
+  <header><h1 aria-label="Weltwissen"></h1><button id="info" class="round" aria-label="Info"><svg viewBox="0 0 24 24"><path d="M12 11v6M12 7v.01"/></svg></button></header>
+  <div class="stage" id="homeStage"></div>
+  <div id="panel">
+    <div id="regions" role="group" aria-label="Gebiet"></div>
+    <div id="modes" role="group" aria-label="Spielart"></div>
+  </div>
+</main>
+
+<main id="play" class="screen" hidden>
+  <div id="top">
+    <button id="quit" class="round" aria-label="Runde beenden"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+    <div id="bar"><i></i></div><div id="num"></div>
+  </div>
+  <div id="ask"><p id="askSmall"></p><h2 id="askBig"></h2></div>
+  <div id="pic"></div>
+  <div id="typing">
+    <form id="form" autocomplete="off"><input id="guess" type="text" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button class="big" id="send">Prüfen</button></form>
+    <div id="sugg"></div>
+  </div>
+  <div id="tries"></div>
+  <div class="stage" id="playStage"><div id="zoom"><button id="zin" aria-label="Karte vergrößern">+</button><button id="zout" aria-label="Karte verkleinern">−</button></div></div>
+  <div id="opts"></div>
+  <div id="foot" aria-live="polite"><p id="msg"></p><button class="big" id="next">Weiter</button><button class="plain" id="giveup">Auflösen</button></div>
+</main>
+
+<main id="end" class="screen" hidden>
+  <div class="stage" id="endStage"><svg id="ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/><circle cx="50" cy="50" r="47" pathLength="100"/></svg></div>
+  <div id="sum"><h2 id="score"></h2><p id="scoreText"></p></div>
+  <ul id="list"></ul>
+  <div id="acts"><button class="big" id="retry"></button><div><button class="plain" id="again">Neue Runde</button><button class="plain" id="back">Zur Auswahl</button></div></div>
+</main>
+<div id="sheet" hidden>
+  <div id="shade"></div>
+  <section role="dialog" aria-modal="true" aria-labelledby="shTitle">
+    <i id="grab"></i>
+    <h2 id="shTitle"></h2><p id="shSub"></p>
+    <div id="setup">
+      <div class="seg" id="diffs" role="group" aria-label="Schwierigkeit"></div>
+      <p id="desc"></p>
+      <div class="seg" id="lens" role="group" aria-label="Anzahl Fragen"></div>
+      <button class="big" id="start">Los geht’s</button>
+    </div>
+    <div id="about">
+      <p id="install"><b>Als App nutzen</b>Auf dem iPhone in Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“. Auf Android im Browser-Menü „App installieren“ wählen.</p>
+      <p><b>Quellen</b>Karten: Natural Earth und deutschlandGeoJSON. Flaggen: flag-icons und region-flags. Schrift: Nunito.</p>
+      <button class="plain" id="close">Schließen</button>
+    </div>
+  </section>
+</div>
+<div id="load"><div id="ball"></div><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100"/></svg><p id="loadText" role="status"></p></div>
+<script src="lib/d3-array.min.js"></script>
+<script src="lib/d3-geo.min.js"></script>
+<script src="lib/topojson-client.min.js"></script>
+<script src="globe.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
