@@ -19,7 +19,7 @@
 </head>
 <body>
 <main id="home" class="screen">
-  <header><h1 aria-label="Globle"></h1><button id="coins" class="purse"><i class="coin"></i><b></b></button><button id="info" class="round" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><path d="M3 7h9M20 7h1M3 17h1M12 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
+  <header><h1 aria-label="Globle"></h1><button id="coins" class="purse"><i class="coin"></i><b></b></button><button id="cup" class="round" aria-label="Freunde und Battles"><svg viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.500H3.800C3.800 9 5 11 7.500 11.200M17 5.500h3.200C20.200 9 19 11 16.500 11.200M12 14v5M8 20h8"/></svg><i hidden></i></button><button id="info" class="round" aria-label="Einstellungen"><svg viewBox="0 0 24 24"><path d="M3 7h9M20 7h1M3 17h1M12 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button></header>
   <div class="stage" id="homeStage"></div>
   <div id="panel">
     <div id="regions" role="group" aria-label="Gebiet"></div>
@@ -32,6 +32,7 @@
     <button id="quit" class="round" aria-label="Runde beenden"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
     <div id="bar"><i></i></div><div id="num"></div><div id="purse" class="purse"><i class="coin"></i><b></b></div>
   </div>
+  <div id="vs" hidden><b id="vsMe">Du</b><span id="vsA">0</span><i>:</i><span id="vsB">0</span><b id="vsFoe"></b></div>
   <div id="ask"><p id="askSmall"></p><h2 id="askBig"></h2></div>
   <div id="pic"></div>
   <div id="tips"></div>
@@ -60,6 +61,23 @@
     <button class="big" id="buy"></button>
   </div>
 </main>
+<main id="pals" class="screen" hidden>
+  <header><button id="palBack" class="round" aria-label="Zurück"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><h2>Freunde</h2><span id="net"></span></header>
+  <div id="palBody">
+    <div id="palWeb" class="box" hidden><b>Freunde und Battles gibt es in der Web-App</b><p>Hier in Claude darf Globle keine Verbindung zu anderen Handys aufbauen. Dein Spielstand ist dort ein eigener.</p><a class="big" href="https://4jdhs57rrk-source.github.io/weltwissen/" target="_blank" rel="noopener">Web-App öffnen</a></div>
+    <form id="palNew" class="box" autocomplete="off" hidden><b>Wie heißt du?</b><p>Deine Freunde sehen deinen Namen, wie viel du in jeder Kategorie kannst, deine Battles und ob du gerade online bist.</p><input id="palName" type="text" maxlength="16" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Dein Name" aria-label="Dein Name"><button class="big">Code holen</button></form>
+    <div id="palAsks"></div>
+    <div id="palRank" hidden><div id="tiles" role="group" aria-label="Kategorie"></div><ol id="table"></ol></div>
+    <div id="palAdd" hidden>
+      <div class="box"><p>Dein Freundescode</p><strong id="myCode"></strong><button class="plain" id="shareCode">Code verschicken</button></div>
+      <form id="addForm" class="box" autocomplete="off"><p>Freund hinzufügen</p><input id="addCode" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000" aria-label="Code von einem Freund"><button class="big">Hinzufügen</button></form>
+    </div>
+    <p id="palMsg" role="status"></p>
+    <div id="palMe" class="two" hidden><button class="plain" id="rename">Name ändern</button><button class="plain" id="quitPals">Abmelden</button></div>
+  </div>
+</main>
+<div id="call" role="alertdialog" aria-labelledby="callText" hidden><div><b id="callText"></b><small id="callSub"></small></div><button class="round" id="callNo" aria-label="Ablehnen"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button><button class="big" id="callYes"></button></div>
+<div id="count" hidden><p></p><h2></h2><b></b></div>
 <div id="sheet" hidden>
   <div id="shade"></div>
   <section role="dialog" aria-modal="true" aria-labelledby="shTitle">
@@ -71,6 +89,14 @@
       <p id="desc"></p>
       <div class="seg" id="lens" role="group" aria-label="Anzahl Fragen"></div>
       <button class="big" id="start">Los geht’s</button>
+    </div>
+    <div id="duel">
+      <div class="seg" id="dRule" role="group" aria-label="Regel"></div>
+      <div class="seg" id="dMode" role="group" aria-label="Spielart"></div>
+      <div class="seg" id="dDiff" role="group" aria-label="Schwierigkeit"></div>
+      <p id="dDesc"></p>
+      <button class="big" id="dGo">Herausfordern</button>
+      <button class="link" id="dDrop"></button>
     </div>
     <div id="about">
       <div><b>Aussehen</b><div class="seg" id="theme" role="group" aria-label="Aussehen"></div></div>
