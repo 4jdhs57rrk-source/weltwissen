@@ -609,7 +609,7 @@ function friends() {
   for (const b of $('tiles').children) b.onclick = () => { if (tile === b.dataset.k) return; tile = b.dataset.k; friends(); rise($('table').children, 40, 14); };
   const L = [...all].sort((a, b) => points(b, tile) - points(a, tile)), max = points(L[0], tile) || 1, unit = tile === 'v' ? 'gewonnen' : 'gekonnt';
   $('table').innerHTML = L.map(x => { const n = points(x, tile), r = L.findIndex(y => points(y, tile) === n) + 1;
-    return `<li class="${x.me ? 'me' : ''}"><i class="rk r${n ? r : 0}">${r}</i><div>${esc(x.name)}${x.live ? '<u aria-label="online"></u>' : ''}<small>${n} ${unit}</small><s style="width:${n / max * 100}%"></s></div>${x.me === true ? '' : `<button class="plain" data-c="${x.code}">${svg('v')}Battle</button>`}</li>`; }).join('');
+    return `<li class="${x.me === true ? 'me' : ''}"><i class="rk r${n ? r : 0}">${r}</i><div>${esc(x.name)}${x.live ? '<u aria-label="online"></u>' : ''}<small>${n} ${unit}</small><s style="width:${n / max * 100}%"></s></div>${x.me === true ? '' : `<button class="plain" data-c="${x.code}">${svg('v')}Battle</button>`}</li>`; }).join('');
   for (const b of $('table').querySelectorAll('button')) b.onclick = () => duelSheet(club.friends.find(f => f.code === b.dataset.c));
 }
 $('palNew').onsubmit = e => { e.preventDefault(); const n = $('palName').value.replace(/\s+/g, ' ').trim(); if (!n) return shake($('palName')); $('palName').blur(); say('');
