@@ -1,5 +1,5 @@
 {
-  "name": "globle",
+  "name": "weltwissen",
   "workers_dev": true,
   "main": "server/worker.js",
   "compatibility_date": "2025-09-01",

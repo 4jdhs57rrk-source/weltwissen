@@ -534,7 +534,7 @@ $('zin').onclick = () => G.zoom(1.8); $('zout').onclick = () => G.zoom(1 / 1.8);
 addEventListener('keydown', e => { if (!run || $('play').hidden) return; if (e.key === 'Enter' && run.done && e.target.id !== 'next') { e.preventDefault(); next(); } else if (/^[1-4]$/.test(e.key) && !run.typed) $('opts').children[e.key - 1]?.click(); });
 
 // ---- Freunde und Battles: laufen über einen kleinen Server (server/worker.js) ----
-const API = /^localhost$/.test(location.hostname) ? 'ws://localhost:8787/api' : 'wss://globle.4jdhs57rrk.workers.dev/api';
+const API = /^localhost$/.test(location.hostname) ? 'ws://localhost:8787/api' : 'wss://weltwissen.4jdhs57rrk.workers.dev/api';
 const WEB = top === self, CAT = [...MODE.map(m => m[0]), 'v'], catName = m => m === 'x' ? 'Gemischt' : m === 'v' ? 'Battles' : m === 'g' ? 'Gesamt' : MODE.find(x => x[0] === m)[1];
 ICON.v = '<path d="M4 4l11 11M20 4L9 15M13 17l4-4M7 13l4 4M15.500 15.500L20 20M8.500 15.500L4 20"/>'; ICON.x = '<path d="M3 7h4l9 10h5M3 17h4l3-3.300M13 10.300L16 7h5M18.500 4.500L21 7l-2.500 2.500M18.500 14.500L21 17l-2.500 2.500"/>'; ICON.g = '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 5.500H3.800C3.800 9 5 11 7.500 11.200M17 5.500h3.200C20.200 9 19 11 16.500 11.200M12 14v5M8 20h8"/>';
 const svg = m => `<svg class="ico" viewBox="0 0 24 24">${ICON[m]}</svg>`;
